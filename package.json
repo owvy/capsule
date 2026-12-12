@@ -1,7 +1,7 @@
 {
   "name": "@gplopes/capsule",
   "version": "2.0.0",
-  "description": "Declarative, typed catch policies for TypeScript functions. Ordered handlers, unmatched errors rethrow, typed fallbacks. Zero deps.",
+  "description": "One tiny wrapper for error handling in TypeScript: capsule(fn, on(NotFound, null), on({ status: 404 }, null)). Unmatched errors rethrow, fallbacks are typed. Zero deps.",
   "keywords": [
     "error-handling",
     "errors",
@@ -36,16 +36,6 @@
         "default": "./dist/index.cjs"
       }
     },
-    "./http": {
-      "import": {
-        "types": "./dist/http.d.ts",
-        "default": "./dist/http.js"
-      },
-      "require": {
-        "types": "./dist/http.d.cts",
-        "default": "./dist/http.cjs"
-      }
-    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.cjs",
@@ -74,16 +64,10 @@
   },
   "size-limit": [
     {
-      "name": "core",
+      "name": "capsule",
       "path": "dist/index.js",
-      "import": "{ capsule, on, when, otherwise }",
-      "limit": "900 B"
-    },
-    {
-      "name": "http",
-      "path": "dist/http.js",
-      "import": "{ status, getStatus, assertOk, HttpStatusError }",
-      "limit": "600 B"
+      "import": "{ capsule, on, otherwise, assertOk, HttpStatusError }",
+      "limit": "1.2 kB"
     }
   ],
   "publishConfig": {
@@ -104,12 +88,5 @@
     "typescript": "~6.0",
     "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"
-  },
-  "typesVersions": {
-    "*": {
-      "http": [
-        "./dist/http.d.cts"
-      ]
-    }
   }
 }

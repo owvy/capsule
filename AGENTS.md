@@ -20,8 +20,9 @@ This file has two audiences. **Contributing** is for agents working on this repo
 6. Invalid setup throws `TypeError` at wrap time.
 7. Return types: `any` never leaks (it becomes `unknown`), `void` handlers contribute `undefined`, and `never` functions return only their fallbacks.
 8. **There is no `any` in `src/` or in the published `.d.ts`.** Use `unknown` and `never` instead.
-9. **Zero runtime dependencies.** Size budget: core ≤ 900 B, http ≤ 600 B (brotli).
-10. No global state, no logging, no side effects on import.
+9. **Zero runtime dependencies.** Size budget: ≤ 1.2 kB (brotli).
+10. **The public API stays at four exports plus one class:** `capsule`, `on`, `otherwise`, `assertOk`, `HttpStatusError`. `on` only accepts data (a class, a list of classes, or a shape), never predicates.
+11. No global state, no logging, no side effects on import.
 
 ### Rules for changes
 
@@ -32,18 +33,22 @@ This file has two audiences. **Contributing** is for agents working on this repo
 
 ## Adopting capsule
 
-Rules for agents introducing `@gplopes/capsule` into a codebase. Apply them consistently.
+Rules for agents introducing `@gplopes/capsule` into a codebase. There is **one way** to do each thing, so apply it consistently.
 
 1. **Wrap at boundaries, not everywhere.** That means repositories and data access, external API clients, route and queue handlers, and jobs. Pure functions don't need capsule.
-2. **Only catch what you can handle.** Each handler must return a meaningful fallback or translate the error into a domain error. Unknown errors must propagate.
-3. **Never silence errors.** Don't write `otherwise(() => undefined)` or `otherwise(() => null)`. Use `otherwise` only to log and rethrow, or at the outermost boundary (an HTTP 500 response, a job failure record).
-4. **Matcher preference:** `on(Class)`, then `on(Class, { key: value })`, then `when({ key: value })`, then `when(predicate)`. Use `status()` from `@gplopes/capsule/http` for HTTP errors.
-5. **Share policies.** Put reusable handler arrays in one module (for example `src/errors/policies.ts`), **declare them `as const`**, and spread them: `capsule(fn, ...readPolicy)`.
-6. **Fallbacks are part of the contract.** The inferred return type includes them, for example `Promise<User | null>`. Update callers, and don't cast the fallback away.
-7. **Pass `async` functions.** If the function you wrap is not `async` but returns a promise, wrap it as `capsule(async (...a) => f(...a), …)` so synchronous throws become rejections. Don't wrap lazy query builders; wrap the function that awaits them. Always call `assertOk(response)` after `fetch`.
-8. **Use the three-argument form to refine:** `on(Class, predicate, handler)`. Two arguments means `on(Class, handler)`.
-9. **Keep matchers narrow.** `on(Error)` or `on(TypeError)` also catches programming bugs. Match on a specific class, code or message.
-10. **Respect cancellation.** `otherwise` already skips `AbortError` and `TimeoutError`, so don't catch them unless you intend to.
+2. **Only catch what you can handle.** Each `on` must return a meaningful fallback or translate the error into a domain error. Unknown errors must propagate.
+3. **How to match**, in this order of preference:
+   - an error class: `on(NotFoundError, null)`
+   - HTTP: `on({ status: 404 }, null)`, `on({ status: '5xx' }, …)`
+   - a code or name: `on({ code: 'ECONNRESET' }, …)`
+   - anything needing logic: inside `otherwise((e) => { if (…) return x; throw e; })`
+4. **Fallback values are written directly:** `on(NotFoundError, null)`, not `on(NotFoundError, () => null)`. Use a function only when you need the error, the args or logic.
+5. **Never silence errors.** `otherwise` must log and rethrow, or sit at the outermost boundary (an HTTP 500 response, a job failure record), or rethrow after its custom check.
+6. **Reuse handlers as named constants** in one module (for example `src/errors/handlers.ts`): `export const notFoundIsNull = on({ status: 404 }, null)`, used as `capsule(fn, notFoundIsNull, logAndRethrow)`.
+7. **Fallbacks are part of the contract.** The inferred return type includes them, for example `Promise<User | null>`. Update callers, and don't cast the fallback away.
+8. **Pass `async` functions.** If the function you wrap is not `async` but returns a promise, wrap it as `capsule(async (...a) => f(...a), …)`. Don't wrap lazy query builders; wrap the function that awaits them. Always call `assertOk(response)` after `fetch`.
+9. **Keep matchers narrow.** `on(Error)` or `on(TypeError)` also catches programming bugs. Match on a specific class, status or code.
+10. **Respect cancellation.** `otherwise` already skips `AbortError` and `TimeoutError`, so match them explicitly only if you mean it.
 11. **Don't mix paradigms.** If the codebase uses `neverthrow`, `better-result` or `Effect`, don't introduce capsule.
 
 ### Migration recipe: try/catch → capsule
@@ -60,10 +65,7 @@ async function findUser(id: string) {
 }
 
 // After
-const findUser = capsule(
-  async (id: string) => db.users.get(id),
-  on(NotFoundError, () => null),
-);
+const findUser = capsule(async (id: string) => db.users.get(id), on(NotFoundError, null));
 ```
 
 Leave a try/catch alone if it relies on `finally`, manages a resource, or does its handling in the middle of the function body.

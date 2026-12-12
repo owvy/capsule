@@ -12,8 +12,7 @@ export type { Ctx, Fallback, Handler };
 
 /** An ordered list of handlers, optionally ending with exactly one `otherwise()`. */
 export type Handlers<A extends readonly unknown[] = readonly unknown[]> =
-  | readonly Handler<unknown, A>[]
-  | readonly [...Handler<unknown, A>[], Fallback<unknown, A>];
+  readonly Handler<unknown, A>[] | readonly [...Handler<unknown, A>[], Fallback<unknown, A>];
 
 type Fn = (this: never, ...args: never) => unknown;
 type P<F extends Fn> = Parameters<F>;
@@ -108,7 +107,7 @@ export function capsule(
       if (index !== handlers.length - 1) fail('otherwise() must be the last handler');
       fallback = handler as Fallback;
     } else {
-      fail(`handler #${String(index)} is not built with on(), when(), otherwise() or status()`);
+      fail(`handler #${String(index)} is not built with on() or otherwise()`);
     }
   });
 
@@ -142,88 +141,104 @@ export function capsule(
 
 type Class<I = unknown> = abstract new (...args: never) => I;
 type Primitive = string | number | bigint | boolean | symbol | null | undefined;
-/** Property values are compared with `Object.is`, so only primitives are allowed. */
-type Where<I> = { readonly [K in keyof I]?: Extract<I[K], Primitive> } | ((error: I) => boolean);
-type Narrow<I, W> = W extends (error: I) => boolean ? I : I & W;
+
+/** HTTP status for the reserved `status` key: a code, a list of codes, or a class like `'5xx'`. */
+export type StatusPattern = number | readonly number[] | `${1 | 2 | 3 | 4 | 5}xx`;
+
+/** A shape: every key must be present on the error and equal (`Object.is`). `status` is HTTP-aware. */
+type ShapeOf<S> = {
+  readonly [K in keyof S]: K extends 'status' ? StatusPattern : Primitive;
+};
+/** Rejects functions (use a class or a shape) and empty shapes at compile time. */
+type ValidShape<S> = S extends object
+  ? S extends ((...args: never) => unknown) | readonly unknown[]
+    ? never
+    : [keyof S] extends [never]
+      ? never
+      : unknown
+  : never;
+type Matched<S> = { readonly [K in Exclude<keyof S, 'status'>]: S[K] };
+type StatusCtx<S> = 'status' extends keyof S ? { readonly status: number } : unknown;
+
+/** What to return when a handler matches: a value, or a function computing it. */
+export type Then<E, R, C> = R | ((error: E, ctx: C) => R);
 
 /**
- * Match by class (`instanceof`), one class or any of several.
+ * Handle errors that are an instance of a class (or any of several classes).
+ * `then` is the fallback value, or a function `(error, ctx) => value` — throw inside it to translate.
  *
- * @example on(NotFoundError, () => null)
- * @example on([TimeoutError, NetworkError], (e) => cached())
+ * @example on(NotFoundError, null)
+ * @example on([TimeoutError, NetworkError], () => cache.get())
  */
 export function on<C extends Class, R, A extends readonly unknown[] = readonly unknown[]>(
-  cls: C | readonly C[],
-  handler: (error: InstanceType<C>, ctx: Ctx<A>) => R,
+  match: C,
+  then: Then<InstanceType<C>, R, Ctx<A>>,
 ): Handler<R, A>;
-/**
- * Match by class plus typed properties (all keys, `Object.is`) or a refinement predicate.
- *
- * @example on(HttpError, { status: 404 }, () => null)
- * @example on(HttpError, (e) => e.status >= 500, () => retryLater())
- */
 export function on<
-  C extends Class,
-  const W extends Where<InstanceType<C>>,
+  const L extends readonly [Class, ...Class[]],
   R,
   A extends readonly unknown[] = readonly unknown[],
->(cls: C, where: W, handler: (error: Narrow<InstanceType<C>, W>, ctx: Ctx<A>) => R): Handler<R, A>;
-export function on(
-  cls: Class | readonly Class[],
-  whereOrHandler: object,
-  maybeHandler?: (error: never, ctx: Ctx) => unknown,
-): Handler {
-  const classes: readonly unknown[] = Array.isArray(cls) ? cls : [cls];
-  if (classes.length === 0 || !classes.every((c) => typeof c === 'function')) {
-    fail('on() expects a class or a non-empty array of classes');
-  }
-  const ctors = classes as readonly Class[];
-  const isInstance = (error: unknown): boolean => ctors.some((c) => error instanceof c);
-
-  if (maybeHandler === undefined) {
-    return makeHandler(
-      isInstance,
-      assertFn(whereOrHandler as (error: never, ctx: Ctx) => unknown, 'on()'),
-    );
-  }
-  const refine = toMatcher(whereOrHandler, 'on()');
-  return makeHandler((error) => isInstance(error) && refine(error), assertFn(maybeHandler, 'on()'));
-}
-
-type Shape = Readonly<Record<PropertyKey, Primitive>>;
-
+>(match: L, then: Then<InstanceType<L[number]>, R, Ctx<A>>): Handler<R, A>;
 /**
- * Match errors that have no usable class: by type guard, predicate, or property shape.
+ * Handle errors that have these properties. Every key must be present and equal (`Object.is`).
+ * `status` is HTTP-aware: it reads `status`, `statusCode` or `response.status` and accepts
+ * `404`, `[404, 409]` or `'5xx'`; the matched code is in `ctx.status`.
  *
- * @example when({ code: 'ECONNRESET' }, () => retry())
- * @example when((e) => e instanceof Error && e.message.includes('quota'), () => null)
+ * @example on({ status: 404 }, null)
+ * @example on({ code: 'ECONNRESET' }, () => retry())
+ * @example on({ status: '5xx' }, (_e, { status }) => { throw new UpstreamDown(status) })
  */
-export function when<T, R, A extends readonly unknown[] = readonly unknown[]>(
-  guard: (error: unknown) => error is T,
-  handler: (error: T, ctx: Ctx<A>) => R,
-): Handler<R, A>;
-export function when<R, A extends readonly unknown[] = readonly unknown[]>(
-  predicate: (error: unknown) => boolean,
-  handler: (error: unknown, ctx: Ctx<A>) => R,
-): Handler<R, A>;
-export function when<const S extends Shape, R, A extends readonly unknown[] = readonly unknown[]>(
-  shape: S,
-  handler: (error: Readonly<S>, ctx: Ctx<A>) => R,
-): Handler<R, A>;
-export function when(matcher: object, handler: (error: never, ctx: Ctx) => unknown): Handler {
-  return makeHandler(toMatcher(matcher, 'when()'), assertFn(handler, 'when()'));
+export function on<
+  const S extends ShapeOf<S>,
+  R,
+  A extends readonly unknown[] = readonly unknown[],
+>(match: S & ValidShape<S>, then: Then<Matched<S>, R, Ctx<A> & StatusCtx<S>>): Handler<R, A>;
+export function on(match: unknown, then: unknown): Handler {
+  const { test, httpStatus } = toTest(match);
+  const run = (error: never, ctx: Ctx): unknown => {
+    if (typeof then !== 'function') return then;
+    const fn = then as (error: unknown, ctx: object) => unknown;
+    return fn(error, httpStatus ? { ...ctx, status: getStatus(error) } : ctx);
+  };
+  return makeHandler(test, run);
 }
 
 /**
- * Catch-all for anything not matched by earlier handlers. Must be last.
- * Never receives `AbortError` or `TimeoutError`, so cancellation keeps propagating.
+ * Catch-all for anything not matched by earlier handlers. Must be last, and takes a function.
+ * Put custom checks here: return a value, or rethrow. Never receives `AbortError` or
+ * `TimeoutError`, so cancellation keeps propagating.
  *
- * Use it to log + rethrow, or at a top-level boundary. Do not use it to silence errors.
+ * @example otherwise((e) => { logger.error(e); throw e; })
  */
 export function otherwise<R, A extends readonly unknown[] = readonly unknown[]>(
-  handler: (error: unknown, ctx: Ctx<A>) => R,
+  then: (error: unknown, ctx: Ctx<A>) => R,
 ): Fallback<R, A> {
-  return { [KIND]: 'fallback', run: assertFn(handler, 'otherwise()') };
+  if (typeof then !== 'function') fail('otherwise() takes a function — rethrow or return a value');
+  return { [KIND]: 'fallback', run: then };
+}
+
+/** Thrown by `assertOk` when a `fetch` response is not ok. */
+export class HttpStatusError extends Error {
+  override readonly name = 'HttpStatusError' as const;
+  readonly status: number;
+  readonly response: Response;
+
+  constructor(response: Response, options?: ErrorOptions) {
+    super(`HTTP ${String(response.status)} ${response.statusText}`.trim(), options);
+    this.status = response.status;
+    this.response = response;
+  }
+}
+
+/**
+ * `fetch()` does not throw on 4xx/5xx. Call this to make it throw a `HttpStatusError`
+ * (which `on({ status })` matches). Returns the response unchanged when it is ok.
+ *
+ * @example const res = assertOk(await fetch(url));
+ */
+export function assertOk<T extends Response>(response: T): T {
+  if (!response.ok) throw new HttpStatusError(response);
+  return response;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,7 +254,7 @@ function isCancellation(error: unknown): boolean {
   return name === 'AbortError' || name === 'TimeoutError';
 }
 
-/** A matcher that throws (getter, Proxy, predicate bug) counts as "no match". */
+/** A matcher that throws (getter, Proxy) counts as "no match". */
 function safely(test: (error: unknown) => boolean, error: unknown): boolean {
   try {
     return test(error);
@@ -248,19 +263,64 @@ function safely(test: (error: unknown) => boolean, error: unknown): boolean {
   }
 }
 
-function assertFn<T>(value: T, where: string): T {
-  if (typeof value !== 'function') fail(`${where} expects a handler function`);
-  return value;
+const MATCH_HELP =
+  'on() takes a class, a list of classes, or a shape object; put custom checks in otherwise()';
+
+function isClass(value: unknown): value is Class {
+  return typeof value === 'function' && isObjectLike((value as { prototype?: unknown }).prototype);
 }
 
-function toMatcher(matcher: unknown, where: string): (error: unknown) => boolean {
-  if (typeof matcher === 'function') {
-    const predicate = matcher as (error: unknown) => unknown;
-    return (error) => predicate(error) === true;
+function toTest(match: unknown): { test: (error: unknown) => boolean; httpStatus: boolean } {
+  if (isClass(match) || (Array.isArray(match) && match.length > 0 && match.every(isClass))) {
+    const classes: readonly Class[] = Array.isArray(match) ? match : [match];
+    return { test: (error) => classes.some((c) => error instanceof c), httpStatus: false };
   }
-  if (!isObjectLike(matcher)) return fail(`${where} expects a shape object or a predicate`);
-  const keys = Reflect.ownKeys(matcher);
-  if (keys.length === 0) fail(`${where} shape must have at least one key`);
-  return (error) =>
-    isObjectLike(error) && keys.every((key) => key in error && Object.is(error[key], matcher[key]));
+  if (typeof match === 'function' || Array.isArray(match) || !isObjectLike(match)) {
+    return fail(MATCH_HELP);
+  }
+  const keys = Reflect.ownKeys(match);
+  if (keys.length === 0) fail('on() shape must have at least one key');
+  const checks = keys.map((key): ((error: Record<PropertyKey, unknown>) => boolean) => {
+    const expected = match[key];
+    if (key === 'status') {
+      const matches = toStatusMatcher(expected);
+      return (error) => {
+        const code = getStatus(error);
+        return code !== undefined && matches(code);
+      };
+    }
+    if (isObjectLike(expected)) fail(`on() shape values must be primitives (key: ${String(key)})`);
+    return (error) => key in error && Object.is(error[key], expected);
+  });
+  return {
+    test: (error) => isObjectLike(error) && checks.every((check) => check(error)),
+    httpStatus: keys.includes('status'),
+  };
+}
+
+/** HTTP status from `.status`, `.statusCode` or `.response.status`; integer 100–599 or undefined. */
+function getStatus(error: Record<PropertyKey, unknown>): number | undefined {
+  const response = error['response'];
+  return [
+    error['status'],
+    error['statusCode'],
+    isObjectLike(response) ? response['status'] : undefined,
+  ].find(isStatusCode);
+}
+
+function isStatusCode(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 100 && (value as number) <= 599;
+}
+
+function toStatusMatcher(pattern: unknown): (code: number) => boolean {
+  if (typeof pattern === 'string' && /^[1-5]xx$/.test(pattern)) {
+    const base = Number(pattern[0]) * 100;
+    return (code) => code >= base && code < base + 100;
+  }
+  if (isStatusCode(pattern)) return (code) => code === pattern;
+  if (Array.isArray(pattern) && pattern.length > 0 && pattern.every(isStatusCode)) {
+    const codes = new Set<unknown>(pattern);
+    return (code) => codes.has(code);
+  }
+  return fail(`on() got an invalid status: ${String(pattern)} (use 404, [404, 409] or '5xx')`);
 }

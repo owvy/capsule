@@ -1,15 +1,14 @@
 # capsule
 
-**Declarative, typed catch policies for TypeScript functions.**
-Wrap a function once with ordered handlers. First match wins, unmatched errors rethrow, and whatever a handler returns becomes a typed fallback. Sync and async. Zero dependencies, about 1 kB.
+**One tiny wrapper for error handling in TypeScript.**
+Wrap a function and say which errors you handle and what to return instead. Everything else rethrows untouched, and the fallbacks are typed. Zero dependencies, about 1 kB.
 
 ```ts
-import { capsule, on } from '@gplopes/capsule';
-import { assertOk, status } from '@gplopes/capsule/http';
+import { capsule, on, assertOk } from '@gplopes/capsule';
 
 const getUser = capsule(
   async (id: string) => parseUser(await assertOk(await fetch(`/users/${id}`)).json()),
-  status(404, () => null), // fallback value
+  on({ status: 404 }, null), // fallback value
   on(SchemaError, (e) => {
     throw new ValidationError('Invalid user payload', { cause: e }); // translate
   }),
@@ -18,11 +17,27 @@ const getUser = capsule(
 const user = await getUser('42'); // User | null, fully inferred
 ```
 
-- **Rethrow by default.** Only the errors you name are handled. Everything else propagates unchanged, so bugs never vanish.
-- **Typed fallbacks.** The wrapped function's return type is `original | handler returns`.
-- **Call sites don't change.** The wrapper has the same parameters, `this`, `name` and `length`, and it stays async when the original was async.
-- **Policies are data.** Handler arrays can be shared and spread across a codebase.
-- **Strict.** There is no `any` in the published types. The library is built with `strict`, `exactOptionalPropertyTypes` and `isolatedDeclarations`.
+## Cheat sheet
+
+```ts
+capsule(fn, ...handlers); // same signature as fn; sync stays sync, async stays async
+
+on(NotFoundError, null); // a class        → instanceof
+on([Timeout, Offline], () => cached); // several classes
+on({ code: 'ECONNRESET' }, retry); // a shape        → every key present and equal
+on({ status: 404 }, null); // HTTP: 404, [404, 409] or '5xx'
+
+otherwise((e) => {
+  log(e);
+  throw e;
+}); // the rest. Custom checks go here.
+
+assertOk(await fetch(url)); // fetch doesn't throw on 4xx/5xx; this does
+```
+
+The second argument of `on` is **the value to return**, or **a function** `(error, ctx) => value`. Throw inside the function to translate the error. `ctx.args` holds the original call arguments, typed. For `status` shapes, `ctx.status` holds the matched code.
+
+That's the whole API.
 
 ## Install
 
@@ -30,93 +45,40 @@ const user = await getUser('42'); // User | null, fully inferred
 npm install @gplopes/capsule
 ```
 
-Ships ESM and CJS, with types for both. Requires Node ≥ 22 or any modern runtime (Bun, Deno, browsers), and TypeScript ≥ 5.4 with `moduleResolution` set to `node16`, `nodenext` or `bundler`.
+ESM and CJS, with types for both. Node ≥ 22 or any modern runtime (Bun, Deno, browsers). TypeScript ≥ 5.4 with `moduleResolution` set to `node16`, `nodenext` or `bundler`.
 
-## API
+## Rules
 
-### `capsule(fn, ...handlers)`
-
-Returns a function with `fn`'s signature. Handlers are tried in order and the first match runs. Its return value becomes the result, or it throws to translate the error. If nothing matches, the original error is rethrown.
-
-With up to 6 handlers written inline, each handler's `ctx.args` is typed as `fn`'s parameters. With more handlers, it falls back to `readonly unknown[]`.
-
-The return type is `original | handler returns`. A `void` handler adds `undefined`. A handler returning `any` (for example `.json()`) adds `unknown`, so `any` never leaks into your types.
-
-### `on(Class | Class[], handler)` / `on(Class, where, handler)`
-
-Matches with `instanceof`. `where` is either a partial object of the instance's properties, where every key must match by `Object.is`, or a predicate.
-
-```ts
-on(NotFoundError, () => null);
-on([TimeoutError, NetworkError], () => cached());
-on(HttpError, { status: 404, code: 'NO_USER' }, () => null);
-on(
-  HttpError,
-  (e) => e.status >= 500,
-  () => retryLater(),
-);
-```
-
-The handler receives the **instance**, typed as such, plus `ctx` (`{ args }`, the original call arguments). `where` values must be primitives, because they are compared with `Object.is`.
-
-> ⚠️ `on(Class, predicate)` with **two** arguments treats the predicate as the _handler_, so its boolean becomes the result. To refine with a predicate, pass three arguments: `on(Class, predicate, handler)`.
-
-### `when(shape | predicate | guard, handler)`
-
-For errors without a usable class: Node system errors, driver errors, cross-realm errors, thrown strings. In a shape, every key (symbol keys included) must be **present** on the error and equal by `Object.is`. Inherited properties count.
-
-```ts
-when({ code: 'ECONNRESET' }, () => retry());
-when(
-  (e): e is QuotaError => isQuotaError(e),
-  (e) => e.resetAt,
-);
-```
-
-### `otherwise(handler)`
-
-Catch-all, and it must be the last handler. It **never receives `AbortError` or `TimeoutError`**, so cancellation keeps propagating. If you call `controller.abort(reason)` with a custom reason, that reason is thrown as-is and can't be detected. Call `abort()` with no reason, or match your reason explicitly. Use it to log and rethrow, or at a top-level boundary. Don't use it to silence errors.
-
-### `@gplopes/capsule/http`
-
-| Export                            | What it does                                                                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `status(404 \| [..] \| '5xx', h)` | Matches by HTTP status. The handler's `ctx.status` holds the code.                                                             |
-| `getStatus(error)`                | Reads `.status`, `.statusCode` or `.response.status` (fetch, axios, ky, ofetch). Returns an integer in 100–599 or `undefined`. |
-| `assertOk(response)`              | `fetch` doesn't throw on 4xx/5xx; this does, with a `HttpStatusError`.                                                         |
-| `HttpStatusError`                 | `{ status, response }`, and supports `cause`.                                                                                  |
-
-## Semantics
-
-1. Handlers are tried in declaration order. **The first match wins** and exactly one handler runs.
-2. **Unmatched errors rethrow unchanged.** The error is the same object, with no wrapping and no added `cause`.
-3. A handler's return value becomes the result, awaited for promise-returning functions. A throw inside a handler propagates.
-4. **A matcher that throws counts as "no match"**, for example a predicate bug, a throwing getter or a revoked Proxy. It never replaces the original error.
-5. Non-`Error` throwables (strings, `null`, plain objects) are never coerced. Class and shape matchers skip primitives.
-6. `otherwise` must be last and appear at most once. It never receives `AbortError` or `TimeoutError`. Explicit matchers can still catch them.
-7. `this` is forwarded to `fn`. Handlers get `ctx.args`.
-8. Invalid setup throws `TypeError` **at wrap time**, not at call time: `otherwise` not last, an empty shape, an invalid status pattern, or an unbranded handler.
-9. Sync vs async is decided **at runtime from what `fn` returns**. Two caveats:
-   - If a non-`async` function that is typed to return a promise throws _synchronously_, the error is handled synchronously. Use `async` functions, or wrap the function: `capsule(async (...a) => f(...a), …)`.
-   - A returned thenable is turned into a native `Promise`, and its `.then` is called right away. Lazy query builders (Knex, Drizzle, `PrismaPromise`) run immediately and are no longer builders. Wrap the function that `await`s them instead.
-10. There is no global state, no logging and no patching. Module evaluation has no side effects.
+1. **Handlers run in order and the first match wins.**
+2. **Unmatched errors rethrow unchanged.** It's the same object, with no wrapping, so bugs never vanish.
+3. **`on` takes data, never logic:** a class, a list of classes, or a shape. Passing a predicate is a compile error and a `TypeError`. Put custom checks in `otherwise`.
+4. **Shapes:** every key must be present on the error and equal by `Object.is`. Symbol keys and inherited properties count, and values must be primitives. `status` is reserved for HTTP: it reads `status`, `statusCode` or `response.status` (fetch wrappers, axios, ky).
+5. **`otherwise`** takes a function, must be last, and appears at most once. It **never receives `AbortError` or `TimeoutError`**, so cancellation keeps propagating. To handle them, match them explicitly: `on({ name: 'AbortError' }, …)`.
+6. **Types:** the return type is `original | fallbacks`. A `void` handler adds `undefined`. `any` never leaks; it becomes `unknown`.
+7. **Invalid setup fails at wrap time**, not at call time.
+8. **Sync or async is decided by what `fn` returns.** Two caveats:
+   - Pass `async` functions. A non-async function that throws _before_ returning its promise is handled synchronously.
+   - Returned thenables become native Promises, so lazy query builders run immediately. Wrap the function that `await`s them instead.
+9. A matcher that hits a throwing getter or a revoked Proxy counts as "no match". `this`, `name` and `length` are preserved. There is no global state and nothing happens on import.
 
 ## Recipes
 
-Every snippet below also exists as a file in [`examples/`](./examples), and those files are type-checked in CI.
+Each one is a type-checked file in [`examples/`](./examples).
 
-**Shared policies.** Define them once, declare them `as const`, and spread them everywhere:
+**Reuse handlers.** They're just values:
 
 ```ts
-export const readPolicy = [
-  status(404, () => null),
-  otherwise((error, { args }) => {
-    logger.error('Unhandled error at boundary', { error, args });
-    throw error;
-  }),
-] as const;
+export const notFoundIsNull = on({ status: 404 }, null);
+export const logAndRethrow = otherwise((error, { args }) => {
+  logger.error('Unhandled error at boundary', { error, args });
+  throw error;
+});
 
-export const getInvoice = capsule(async (id: string) => loadInvoice(id), ...readPolicy);
+export const getInvoice = capsule(
+  async (id: string) => loadInvoice(id),
+  notFoundIsNull,
+  logAndRethrow,
+);
 ```
 
 **Translate infrastructure errors into domain errors:**
@@ -124,8 +86,21 @@ export const getInvoice = capsule(async (id: string) => loadInvoice(id), ...read
 ```ts
 export const createUser = capsule(
   async (user: User) => db.insertUser(user),
-  when({ code: '23505' }, (e, { args: [user] }) => {
+  on({ code: '23505' }, (e, { args: [user] }) => {
     throw new ConflictError(`User ${user.email} already exists`, { cause: e });
+  }),
+);
+```
+
+**Custom checks live in `otherwise`:**
+
+```ts
+export const searchProducts = capsule(
+  search,
+  on({ name: 'AbortError' }, 'cancelled' as const),
+  otherwise((e) => {
+    if (e instanceof Error && e.message.includes('rate limit')) return [];
+    throw e;
   }),
 );
 ```
@@ -137,25 +112,24 @@ export const createUser = capsule(
 | Errors as typed values, `andThen` chains               | `neverthrow`, `better-result` |
 | Exhaustive handling of tagged errors, an effect system | `Effect` (`catchTag`)         |
 | General pattern matching                               | `ts-pattern`                  |
-| Turning a sync throw into a rejection, once            | `Promise.try`                 |
 
-capsule is for codebases that keep plain `throw` and want **one consistent, reviewable catch policy at each boundary**. TypeScript can't know what a function throws, so capsule doesn't pretend to track error types. It types what you _return_.
+capsule is for codebases that keep plain `throw` and want **one obvious way to handle errors at each boundary**.
 
 ## For AI coding agents
 
-- [`AGENTS.md`](./AGENTS.md#adopting-capsule) has the rules for applying capsule across a codebase. Copy that section into your repo.
+- [`AGENTS.md`](./AGENTS.md#adopting-capsule) has rules for applying capsule consistently across a codebase. Copy that section into your repo.
 - [`llms.txt`](./llms.txt) and [`llms-full.txt`](./llms-full.txt) are shipped in the npm package.
 
 ## Migrating from the pre-release API
 
-| Before                                        | Now                                                 |
-| --------------------------------------------- | --------------------------------------------------- |
-| `Capsule(fn)(...h)` / `SyncCapsule(fn)(...h)` | `capsule(fn, ...h)`                                 |
-| `CaughtError(Cls, cb)`                        | `on(Cls, cb)`, where `cb` now receives the instance |
-| `CaughtErrorBy<E>(['status', 404], cb)`       | `on(E, { status: 404 }, cb)` or `status(404, cb)`   |
-| `UnCaughtError(cb)`                           | `otherwise(cb)`, which must be last                 |
+| Before                                        | Now                                         |
+| --------------------------------------------- | ------------------------------------------- |
+| `Capsule(fn)(...h)` / `SyncCapsule(fn)(...h)` | `capsule(fn, ...h)`                         |
+| `CaughtError(Cls, cb)`                        | `on(Cls, cb)`, where `cb` gets the instance |
+| `CaughtErrorBy<E>(['status', 404], cb)`       | `on({ status: 404 }, cb)`                   |
+| `UnCaughtError(cb)`                           | `otherwise(cb)`, which must be last         |
 
-Unmatched errors now **rethrow** where before they returned `undefined`, and handler return values are now the result. See [CHANGELOG](./CHANGELOG.md).
+Unmatched errors now **rethrow**; before, they returned `undefined`. Handler return values are now the result. See [CHANGELOG](./CHANGELOG.md).
 
 ## License
 

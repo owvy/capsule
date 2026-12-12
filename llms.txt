@@ -1,21 +1,27 @@
 # capsule
 
-> Declarative, typed catch policies for TypeScript functions. Wrap a function once with ordered handlers: first match wins, unmatched errors rethrow unchanged, handler return values become typed fallbacks. Sync and async. Zero dependencies, about 1 kB. npm: @gplopes/capsule
+> One tiny wrapper for error handling in TypeScript. `capsule(fn, ...handlers)` keeps fn's signature; `on(match, then)` handles matching errors; unmatched errors rethrow unchanged; fallbacks are typed. Zero dependencies, about 1 kB. npm: @gplopes/capsule
 
-Import: `import { capsule, on, when, otherwise } from '@gplopes/capsule'`. HTTP helpers come from `@gplopes/capsule/http` (`status`, `getStatus`, `assertOk`, `HttpStatusError`).
+The whole API: `import { capsule, on, otherwise, assertOk } from '@gplopes/capsule'` (plus the `HttpStatusError` class).
 
-Rules: first match wins · unmatched rethrows unchanged · handler return = result · throw inside a handler to translate · `otherwise` is last and skips AbortError/TimeoutError · a throwing matcher counts as no match · pass `async` functions · declare shared handler arrays `as const` · `this` and call args (`ctx.args`) preserved · invalid setup throws TypeError at wrap time.
+- `on(Class | [Class, ...], then)`: instanceof match
+- `on({ key: primitive, ... }, then)`: every key present and equal; `status` is HTTP-aware (`404`, `[404, 409]`, `'5xx'`; reads status/statusCode/response.status; code in `ctx.status`)
+- `then` = a value to return, or `(error, ctx) => value` (throw inside to translate; `ctx.args` = typed call args)
+- `otherwise((error, ctx) => …)`: last, function only; custom checks go here; never receives AbortError/TimeoutError
+- `assertOk(response)`: makes fetch throw `HttpStatusError` on 4xx/5xx
 
-Canonical form: `capsule(async (id: string) => load(id), on(NotFoundError, () => null), status('5xx', () => cached()))`
+Rules: first match wins · `on` takes data, never predicates · pass `async` functions · reuse handlers as named constants · never silence errors in `otherwise`.
+
+Example: `capsule(async (id: string) => load(id), on(NotFoundError, null), on({ status: '5xx' }, () => cached()))`
 
 ## Docs
 
-- [README](https://github.com/gplopes/capsule#readme): API, semantics, recipes, when not to use it
+- [README](https://github.com/gplopes/capsule#readme): cheat sheet, rules, recipes, when not to use it
 - [Agent guide](https://github.com/gplopes/capsule/blob/main/AGENTS.md#adopting-capsule): conventions for applying capsule consistently across a codebase
 
 ## Examples
 
-- [Recipes](https://github.com/gplopes/capsule/tree/main/examples): repository, HTTP client, shared policies, abort; each file is type-checked in CI
+- [Recipes](https://github.com/gplopes/capsule/tree/main/examples): repository, HTTP client, shared handlers, custom checks; each file is type-checked in CI
 
 ## Optional
 

@@ -13,7 +13,7 @@ export interface Ctx<A extends readonly unknown[] = readonly unknown[]> {
   readonly args: A;
 }
 
-/** Matcher-backed handler. Opaque; build with `on()`, `when()` or `status()`. */
+/** Matcher-backed handler. Opaque; build with `on()`. */
 export interface Handler<R = unknown, A extends readonly unknown[] = readonly unknown[]> {
   readonly [KIND]: 'handler';
   /** @internal */
