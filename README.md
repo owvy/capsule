@@ -4,10 +4,10 @@
 Wrap a function and say which errors you handle and what to return instead. Everything else rethrows untouched, and the fallbacks are typed. Zero dependencies, about 1 kB.
 
 ```ts
-import { capsule, on, assertOk } from '@gplopes/capsule';
+import { capsule, on, throwIfNotOk } from '@gplopes/capsule';
 
 const getUser = capsule(
-  async (id: string) => parseUser(await assertOk(await fetch(`/users/${id}`)).json()),
+  async (id: string) => parseUser(await throwIfNotOk(await fetch(`/users/${id}`)).json()),
   on({ status: 404 }, null), // fallback value
   on(SchemaError, (e) => {
     throw new ValidationError('Invalid user payload', { cause: e }); // translate
@@ -32,12 +32,16 @@ otherwise((e) => {
   throw e;
 }); // the rest. Custom checks go here.
 
-assertOk(await fetch(url)); // fetch doesn't throw on 4xx/5xx; this does
+throwIfNotOk(await fetch(url)); // fetch doesn't throw on 4xx/5xx; this does
 ```
 
 The second argument of `on` is **the value to return**, or **a function** `(error, ctx) => value`. Throw inside the function to translate the error. `ctx.args` holds the original call arguments, typed. For `status` shapes, `ctx.status` holds the matched code.
 
 That's the whole API.
+
+### Do I need `throwIfNotOk`?
+
+Only with plain `fetch`. **`fetch` doesn't throw on 404 or 500**: it returns a response with `ok: false`. capsule only sees thrown errors, so `throwIfNotOk` turns a bad response into a `HttpStatusError` that `on({ status })` can match. Clients like axios, ky, ofetch and got already throw errors that carry a status, so `on({ status })` works with them directly.
 
 ## Install
 

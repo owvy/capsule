@@ -217,7 +217,7 @@ export function otherwise<R, A extends readonly unknown[] = readonly unknown[]>(
   return { [KIND]: 'fallback', run: then };
 }
 
-/** Thrown by `assertOk` when a `fetch` response is not ok. */
+/** Thrown by `throwIfNotOk` when a `fetch` response is not ok. */
 export class HttpStatusError extends Error {
   override readonly name = 'HttpStatusError' as const;
   readonly status: number;
@@ -234,9 +234,9 @@ export class HttpStatusError extends Error {
  * `fetch()` does not throw on 4xx/5xx. Call this to make it throw a `HttpStatusError`
  * (which `on({ status })` matches). Returns the response unchanged when it is ok.
  *
- * @example const res = assertOk(await fetch(url));
+ * @example const res = throwIfNotOk(await fetch(url));
  */
-export function assertOk<T extends Response>(response: T): T {
+export function throwIfNotOk<T extends Response>(response: T): T {
   if (!response.ok) throw new HttpStatusError(response);
   return response;
 }

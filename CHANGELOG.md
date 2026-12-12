@@ -12,7 +12,7 @@ First npm release, published as `@gplopes/capsule`. This is a rewrite of the pre
   - `then` is a value, or `(error, ctx) => value`.
   - `ctx.args` is typed from `fn`, and `ctx.status` is set for status shapes.
 - `otherwise(fn)`: the catch-all, for custom checks. It must be last and never receives `AbortError` or `TimeoutError`.
-- `assertOk(response)` and `HttpStatusError` make `fetch` throw on 4xx/5xx.
+- `throwIfNotOk(response)` and `HttpStatusError` make `fetch` throw on 4xx/5xx.
 - A matcher that throws (a getter or Proxy) counts as no match, so the original error is kept.
 - `AGENTS.md`, `llms.txt` and `llms-full.txt` are included for AI coding agents.
 - Ships ESM and CJS, strict types with no `any`, 100% test coverage and type tests.

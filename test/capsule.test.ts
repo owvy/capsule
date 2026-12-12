@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { HttpStatusError, assertOk, capsule, on, otherwise } from '../src/index.js';
+import { HttpStatusError, throwIfNotOk, capsule, on, otherwise } from '../src/index.js';
 
 class NotFound extends Error {}
 class Timeout extends Error {}
@@ -363,12 +363,12 @@ describe('call semantics', () => {
   });
 });
 
-describe('assertOk / HttpStatusError', () => {
+describe('throwIfNotOk / HttpStatusError', () => {
   it('throws HttpStatusError with status and response when not ok', () => {
     const response = new Response('nope', { status: 404, statusText: 'Not Found' });
-    expect(() => assertOk(response)).toThrow(HttpStatusError);
+    expect(() => throwIfNotOk(response)).toThrow(HttpStatusError);
     try {
-      assertOk(response);
+      throwIfNotOk(response);
     } catch (error) {
       const e = error as HttpStatusError;
       expect([e.name, e.status, e.response, e.message]).toEqual([
@@ -382,7 +382,7 @@ describe('assertOk / HttpStatusError', () => {
 
   it('returns the same response when ok, and supports cause', () => {
     const response = new Response('ok');
-    expect(assertOk(response)).toBe(response);
+    expect(throwIfNotOk(response)).toBe(response);
     const cause = new Error('root');
     const error = new HttpStatusError(new Response(null, { status: 500 }), { cause });
     expect([error.cause, error.message]).toEqual([cause, 'HTTP 500']);
@@ -390,7 +390,7 @@ describe('assertOk / HttpStatusError', () => {
 
   it('works end to end with on({ status })', async () => {
     const fn = capsule(
-      async () => assertOk(new Response(null, { status: 404 })),
+      async () => throwIfNotOk(new Response(null, { status: 404 })),
       on({ status: 404 }, null),
     );
     await expect(fn()).resolves.toBeNull();

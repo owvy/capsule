@@ -2,13 +2,13 @@
 
 > One tiny wrapper for error handling in TypeScript. `capsule(fn, ...handlers)` keeps fn's signature; `on(match, then)` handles matching errors; unmatched errors rethrow unchanged; fallbacks are typed. Zero dependencies, about 1 kB. npm: @gplopes/capsule
 
-The whole API: `import { capsule, on, otherwise, assertOk } from '@gplopes/capsule'` (plus the `HttpStatusError` class).
+The whole API: `import { capsule, on, otherwise, throwIfNotOk } from '@gplopes/capsule'` (plus the `HttpStatusError` class).
 
 - `on(Class | [Class, ...], then)`: instanceof match
 - `on({ key: primitive, ... }, then)`: every key present and equal; `status` is HTTP-aware (`404`, `[404, 409]`, `'5xx'`; reads status/statusCode/response.status; code in `ctx.status`)
 - `then` = a value to return, or `(error, ctx) => value` (throw inside to translate; `ctx.args` = typed call args)
 - `otherwise((error, ctx) => …)`: last, function only; custom checks go here; never receives AbortError/TimeoutError
-- `assertOk(response)`: makes fetch throw `HttpStatusError` on 4xx/5xx
+- `throwIfNotOk(response)`: makes fetch throw `HttpStatusError` on 4xx/5xx
 
 Rules: first match wins · `on` takes data, never predicates · pass `async` functions · reuse handlers as named constants · never silence errors in `otherwise`.
 

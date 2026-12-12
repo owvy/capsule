@@ -1,5 +1,5 @@
 // Recipe: a typed fetch client with HTTP fallbacks.
-import { assertOk, capsule, on } from '@gplopes/capsule';
+import { throwIfNotOk, capsule, on } from '@gplopes/capsule';
 
 interface Product {
   id: string;
@@ -21,7 +21,7 @@ declare const cache: { get(id: string): Product | undefined };
 export const getProduct = capsule(
   async (id: string, signal?: AbortSignal): Promise<Product> => {
     const url = `https://api.example.com/products/${id}`;
-    const response = assertOk(await fetch(url, { signal: signal ?? null }));
+    const response = throwIfNotOk(await fetch(url, { signal: signal ?? null }));
     return (await response.json()) as Product;
   },
   on({ status: 404 }, null),

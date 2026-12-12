@@ -66,7 +66,7 @@
     {
       "name": "capsule",
       "path": "dist/index.js",
-      "import": "{ capsule, on, otherwise, assertOk, HttpStatusError }",
+      "import": "{ capsule, on, otherwise, throwIfNotOk, HttpStatusError }",
       "limit": "1.2 kB"
     }
   ],

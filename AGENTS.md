@@ -21,7 +21,7 @@ This file has two audiences. **Contributing** is for agents working on this repo
 7. Return types: `any` never leaks (it becomes `unknown`), `void` handlers contribute `undefined`, and `never` functions return only their fallbacks.
 8. **There is no `any` in `src/` or in the published `.d.ts`.** Use `unknown` and `never` instead.
 9. **Zero runtime dependencies.** Size budget: ≤ 1.2 kB (brotli).
-10. **The public API stays at four exports plus one class:** `capsule`, `on`, `otherwise`, `assertOk`, `HttpStatusError`. `on` only accepts data (a class, a list of classes, or a shape), never predicates.
+10. **The public API stays at four exports plus one class:** `capsule`, `on`, `otherwise`, `throwIfNotOk`, `HttpStatusError`. `on` only accepts data (a class, a list of classes, or a shape), never predicates.
 11. No global state, no logging, no side effects on import.
 
 ### Rules for changes
@@ -46,7 +46,7 @@ Rules for agents introducing `@gplopes/capsule` into a codebase. There is **one 
 5. **Never silence errors.** `otherwise` must log and rethrow, or sit at the outermost boundary (an HTTP 500 response, a job failure record), or rethrow after its custom check.
 6. **Reuse handlers as named constants** in one module (for example `src/errors/handlers.ts`): `export const notFoundIsNull = on({ status: 404 }, null)`, used as `capsule(fn, notFoundIsNull, logAndRethrow)`.
 7. **Fallbacks are part of the contract.** The inferred return type includes them, for example `Promise<User | null>`. Update callers, and don't cast the fallback away.
-8. **Pass `async` functions.** If the function you wrap is not `async` but returns a promise, wrap it as `capsule(async (...a) => f(...a), …)`. Don't wrap lazy query builders; wrap the function that awaits them. Always call `assertOk(response)` after `fetch`.
+8. **Pass `async` functions.** If the function you wrap is not `async` but returns a promise, wrap it as `capsule(async (...a) => f(...a), …)`. Don't wrap lazy query builders; wrap the function that awaits them. With plain `fetch`, always call `throwIfNotOk(await fetch(url))`; axios, ky, ofetch and got already throw errors with a status.
 9. **Keep matchers narrow.** `on(Error)` or `on(TypeError)` also catches programming bugs. Match on a specific class, status or code.
 10. **Respect cancellation.** `otherwise` already skips `AbortError` and `TimeoutError`, so match them explicitly only if you mean it.
 11. **Don't mix paradigms.** If the codebase uses `neverthrow`, `better-result` or `Effect`, don't introduce capsule.
