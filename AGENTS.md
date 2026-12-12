@@ -14,17 +14,19 @@ This file has two audiences. **Contributing** is for agents working on this repo
 
 1. **Unmatched errors rethrow unchanged.** The error is the same object, with no wrapping.
 2. First match wins, and exactly one handler runs. A handler's return value is the result.
-3. `otherwise` is last and appears at most once, and it never receives `AbortError`.
-4. Sync functions stay sync and promise-returning functions return a `Promise`.
-5. Invalid setup throws `TypeError` at wrap time.
-6. **There is no `any` in `src/` or in the published `.d.ts`.** Use `unknown` and `never` instead.
-7. **Zero runtime dependencies.** Size budget: core ≤ 900 B, http ≤ 600 B (brotli).
-8. No global state, no logging, no side effects on import.
+3. `otherwise` is last and appears at most once, and it never receives `AbortError` or `TimeoutError`.
+4. A matcher that throws counts as "no match" and never replaces the original error.
+5. Sync vs async follows what `fn` returns at runtime: a returned thenable means a `Promise`, anything else means sync. A synchronous throw is handled synchronously.
+6. Invalid setup throws `TypeError` at wrap time.
+7. Return types: `any` never leaks (it becomes `unknown`), `void` handlers contribute `undefined`, and `never` functions return only their fallbacks.
+8. **There is no `any` in `src/` or in the published `.d.ts`.** Use `unknown` and `never` instead.
+9. **Zero runtime dependencies.** Size budget: core ≤ 900 B, http ≤ 600 B (brotli).
+10. No global state, no logging, no side effects on import.
 
 ### Rules for changes
 
 - Every behaviour change needs a **runtime test and a type test**. Coverage must stay at 100%.
-- Every README example must exist as a compiling file in `examples/`. `tsc` checks it.
+- README snippets must mirror a compiling file in `examples/`, which `tsc` checks. The opening example lives in `examples/readme.ts`.
 - Keep `llms.txt`, `README.md` and this file consistent. `llms-full.txt` is generated, so don't edit it by hand.
 - Update `CHANGELOG.md`.
 
@@ -36,11 +38,13 @@ Rules for agents introducing `@gplopes/capsule` into a codebase. Apply them cons
 2. **Only catch what you can handle.** Each handler must return a meaningful fallback or translate the error into a domain error. Unknown errors must propagate.
 3. **Never silence errors.** Don't write `otherwise(() => undefined)` or `otherwise(() => null)`. Use `otherwise` only to log and rethrow, or at the outermost boundary (an HTTP 500 response, a job failure record).
 4. **Matcher preference:** `on(Class)`, then `on(Class, { key: value })`, then `when({ key: value })`, then `when(predicate)`. Use `status()` from `@gplopes/capsule/http` for HTTP errors.
-5. **Share policies.** Put reusable handler arrays in one module (for example `src/errors/policies.ts`) and spread them: `capsule(fn, ...notFoundAsNull, logAndRethrow)`.
+5. **Share policies.** Put reusable handler arrays in one module (for example `src/errors/policies.ts`), **declare them `as const`**, and spread them: `capsule(fn, ...readPolicy)`.
 6. **Fallbacks are part of the contract.** The inferred return type includes them, for example `Promise<User | null>`. Update callers, and don't cast the fallback away.
-7. **Use `async` functions** for async work. Always call `assertOk(response)` after `fetch`.
-8. **Respect cancellation.** `otherwise` already skips `AbortError`, so don't catch it unless you intend to.
-9. **Don't mix paradigms.** If the codebase uses `neverthrow`, `better-result` or `Effect`, don't introduce capsule.
+7. **Pass `async` functions.** If the function you wrap is not `async` but returns a promise, wrap it as `capsule(async (...a) => f(...a), …)` so synchronous throws become rejections. Don't wrap lazy query builders; wrap the function that awaits them. Always call `assertOk(response)` after `fetch`.
+8. **Use the three-argument form to refine:** `on(Class, predicate, handler)`. Two arguments means `on(Class, handler)`.
+9. **Keep matchers narrow.** `on(Error)` or `on(TypeError)` also catches programming bugs. Match on a specific class, code or message.
+10. **Respect cancellation.** `otherwise` already skips `AbortError` and `TimeoutError`, so don't catch them unless you intend to.
+11. **Don't mix paradigms.** If the codebase uses `neverthrow`, `better-result` or `Effect`, don't introduce capsule.
 
 ### Migration recipe: try/catch → capsule
 

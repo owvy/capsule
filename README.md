@@ -5,13 +5,13 @@ Wrap a function once with ordered handlers. First match wins, unmatched errors r
 
 ```ts
 import { capsule, on } from '@gplopes/capsule';
-import { status, assertOk } from '@gplopes/capsule/http';
+import { assertOk, status } from '@gplopes/capsule/http';
 
 const getUser = capsule(
-  async (id: string): Promise<User> => (await assertOk(await fetch(`/users/${id}`))).json(),
+  async (id: string) => parseUser(await assertOk(await fetch(`/users/${id}`)).json()),
   status(404, () => null), // fallback value
-  on(ZodError, (e) => {
-    throw new ValidationError(e); // translate
+  on(SchemaError, (e) => {
+    throw new ValidationError('Invalid user payload', { cause: e }); // translate
   }),
 );
 
@@ -30,13 +30,17 @@ const user = await getUser('42'); // User | null, fully inferred
 npm install @gplopes/capsule
 ```
 
-Ships ESM and CJS, with types for both. Requires Node ≥ 22 or any modern runtime (Bun, Deno, browsers).
+Ships ESM and CJS, with types for both. Requires Node ≥ 22 or any modern runtime (Bun, Deno, browsers), and TypeScript ≥ 5.4 with `moduleResolution` set to `node16`, `nodenext` or `bundler`.
 
 ## API
 
 ### `capsule(fn, ...handlers)`
 
 Returns a function with `fn`'s signature. Handlers are tried in order and the first match runs. Its return value becomes the result, or it throws to translate the error. If nothing matches, the original error is rethrown.
+
+With up to 6 handlers written inline, each handler's `ctx.args` is typed as `fn`'s parameters. With more handlers, it falls back to `readonly unknown[]`.
+
+The return type is `original | handler returns`. A `void` handler adds `undefined`. A handler returning `any` (for example `.json()`) adds `unknown`, so `any` never leaks into your types.
 
 ### `on(Class | Class[], handler)` / `on(Class, where, handler)`
 
@@ -53,11 +57,13 @@ on(
 );
 ```
 
-The handler receives the **instance**, typed as such, plus `ctx` (`{ args }`, the original call arguments).
+The handler receives the **instance**, typed as such, plus `ctx` (`{ args }`, the original call arguments). `where` values must be primitives, because they are compared with `Object.is`.
+
+> ⚠️ `on(Class, predicate)` with **two** arguments treats the predicate as the _handler_, so its boolean becomes the result. To refine with a predicate, pass three arguments: `on(Class, predicate, handler)`.
 
 ### `when(shape | predicate | guard, handler)`
 
-For errors without a usable class: Node system errors, driver errors, cross-realm errors, thrown strings.
+For errors without a usable class: Node system errors, driver errors, cross-realm errors, thrown strings. In a shape, every key (symbol keys included) must be **present** on the error and equal by `Object.is`. Inherited properties count.
 
 ```ts
 when({ code: 'ECONNRESET' }, () => retry());
@@ -69,7 +75,7 @@ when(
 
 ### `otherwise(handler)`
 
-Catch-all, and it must be the last handler. It **never receives `AbortError`**, so cancellation keeps propagating. Use it to log and rethrow, or at a top-level boundary. Don't use it to silence errors.
+Catch-all, and it must be the last handler. It **never receives `AbortError` or `TimeoutError`**, so cancellation keeps propagating. If you call `controller.abort(reason)` with a custom reason, that reason is thrown as-is and can't be detected. Call `abort()` with no reason, or match your reason explicitly. Use it to log and rethrow, or at a top-level boundary. Don't use it to silence errors.
 
 ### `@gplopes/capsule/http`
 
@@ -84,37 +90,42 @@ Catch-all, and it must be the last handler. It **never receives `AbortError`**, 
 
 1. Handlers are tried in declaration order. **The first match wins** and exactly one handler runs.
 2. **Unmatched errors rethrow unchanged.** The error is the same object, with no wrapping and no added `cause`.
-3. A handler's return value becomes the result, awaited for async functions. A throw inside a handler propagates.
-4. Non-`Error` throwables (strings, `null`, plain objects) are never coerced. Class and shape matchers skip primitives.
-5. `otherwise` must be last and appear at most once, and it never receives `AbortError`. Explicit matchers can still catch it.
-6. `this` is forwarded to `fn`. Handlers get `ctx.args`.
-7. Invalid setup throws `TypeError` **at wrap time**, not at call time: `otherwise` not last, an empty shape, an invalid status pattern, or an unbranded handler.
-8. If `fn` is not `async` but returns a promise _and_ throws synchronously, the error is handled synchronously. Prefer `async` functions.
-9. There is no global state, no logging and no patching. Module evaluation has no side effects.
+3. A handler's return value becomes the result, awaited for promise-returning functions. A throw inside a handler propagates.
+4. **A matcher that throws counts as "no match"**, for example a predicate bug, a throwing getter or a revoked Proxy. It never replaces the original error.
+5. Non-`Error` throwables (strings, `null`, plain objects) are never coerced. Class and shape matchers skip primitives.
+6. `otherwise` must be last and appear at most once. It never receives `AbortError` or `TimeoutError`. Explicit matchers can still catch them.
+7. `this` is forwarded to `fn`. Handlers get `ctx.args`.
+8. Invalid setup throws `TypeError` **at wrap time**, not at call time: `otherwise` not last, an empty shape, an invalid status pattern, or an unbranded handler.
+9. Sync vs async is decided **at runtime from what `fn` returns**. Two caveats:
+   - If a non-`async` function that is typed to return a promise throws _synchronously_, the error is handled synchronously. Use `async` functions, or wrap the function: `capsule(async (...a) => f(...a), …)`.
+   - A returned thenable is turned into a native `Promise`, and its `.then` is called right away. Lazy query builders (Knex, Drizzle, `PrismaPromise`) run immediately and are no longer builders. Wrap the function that `await`s them instead.
+10. There is no global state, no logging and no patching. Module evaluation has no side effects.
 
 ## Recipes
 
-Every recipe is in [`examples/`](./examples) and is type-checked in CI.
+Every snippet below also exists as a file in [`examples/`](./examples), and those files are type-checked in CI.
 
-**Shared policies.** Define them once, spread them everywhere:
+**Shared policies.** Define them once, declare them `as const`, and spread them everywhere:
 
 ```ts
-export const notFoundAsNull = [status(404, () => null)] as const;
-export const logAndRethrow = otherwise((error, { args }) => {
-  logger.error('Unhandled', { error, args });
-  throw error;
-});
+export const readPolicy = [
+  status(404, () => null),
+  otherwise((error, { args }) => {
+    logger.error('Unhandled error at boundary', { error, args });
+    throw error;
+  }),
+] as const;
 
-export const getInvoice = capsule(loadInvoice, ...notFoundAsNull, logAndRethrow);
+export const getInvoice = capsule(async (id: string) => loadInvoice(id), ...readPolicy);
 ```
 
 **Translate infrastructure errors into domain errors:**
 
 ```ts
 export const createUser = capsule(
-  async (user: NewUser) => db.insertUser(user),
-  when({ code: '23505' }, () => {
-    throw new ConflictError('User already exists');
+  async (user: User) => db.insertUser(user),
+  when({ code: '23505' }, (e, { args: [user] }) => {
+    throw new ConflictError(`User ${user.email} already exists`, { cause: e });
   }),
 );
 ```

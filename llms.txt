@@ -4,7 +4,7 @@
 
 Import: `import { capsule, on, when, otherwise } from '@gplopes/capsule'`. HTTP helpers come from `@gplopes/capsule/http` (`status`, `getStatus`, `assertOk`, `HttpStatusError`).
 
-Rules: first match wins · unmatched rethrows unchanged · handler return = result · throw inside a handler to translate · `otherwise` is last and skips AbortError · `this` and call args (`ctx.args`) preserved · invalid setup throws TypeError at wrap time.
+Rules: first match wins · unmatched rethrows unchanged · handler return = result · throw inside a handler to translate · `otherwise` is last and skips AbortError/TimeoutError · a throwing matcher counts as no match · pass `async` functions · declare shared handler arrays `as const` · `this` and call args (`ctx.args`) preserved · invalid setup throws TypeError at wrap time.
 
 Canonical form: `capsule(async (id: string) => load(id), on(NotFoundError, () => null), status('5xx', () => cached()))`
 

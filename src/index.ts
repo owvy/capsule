@@ -12,21 +12,24 @@ export type { Ctx, Fallback, Handler };
 
 /** An ordered list of handlers, optionally ending with exactly one `otherwise()`. */
 export type Handlers<A extends readonly unknown[] = readonly unknown[]> =
-  readonly Handler<unknown, A>[] | readonly [...Handler<unknown, A>[], Fallback<unknown, A>];
+  | readonly Handler<unknown, A>[]
+  | readonly [...Handler<unknown, A>[], Fallback<unknown, A>];
 
 type Fn = (this: never, ...args: never) => unknown;
-/**
- * Promise-returning functions resolve to `original | fallbacks`; everything else returns it
- * directly. Not distributive on purpose: generic functions (return type `unknown`) stay sync.
- */
-type Result<T, R> = [T] extends [PromiseLike<infer V>]
-  ? Promise<Awaited<V> | Settle<Awaited<R>>>
-  : T | Settle<R>;
+type P<F extends Fn> = Parameters<F>;
+type IsAny<T> = 0 extends 1 & T ? true : false;
+/** A `void` handler contributes `undefined`; an `any` handler contributes `unknown` (no `any` leaks). */
+type Settle<R> =
+  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- detecting void handlers is the point
+  IsAny<R> extends true ? unknown : R extends void ? undefined : R;
+/** Per return-type member: promises resolve to `value | fallbacks`, everything else gets `| fallbacks`. */
+type Dist<T, S> = T extends PromiseLike<infer V> ? Promise<Awaited<V> | S> : T | S;
+/** Result of a capsuled call. `any` → `unknown`; `never` (always throws) → just the fallbacks. */
+export type Result<T, R> =
+  IsAny<T> extends true ? unknown : [T] extends [never] ? Settle<R> : Dist<T, Settle<Awaited<R>>>;
 type Out<H> = H extends { readonly run: (error: never, ctx: never) => infer R } ? R : never;
-/** A `void` handler (`(e) => log(e)`) contributes `undefined`, not `void`. */
-// eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- detecting void handlers is the point
-type Settle<R> = R extends void ? undefined : R;
 type Capsuled<F extends Fn, R> = (this: ThisParameterType<F>, ...args: Parameters<F>) => R;
+type Any<R, A extends readonly unknown[]> = Handler<R, A> | Fallback<R, A>;
 
 /**
  * Wrap `fn` with an ordered catch policy.
@@ -35,6 +38,7 @@ type Capsuled<F extends Fn, R> = (this: ThisParameterType<F>, ...args: Parameter
  * - Throw inside a handler to translate the error.
  * - Unmatched errors are rethrown unchanged.
  * - Async functions stay async; sync functions stay sync.
+ * - Inline handlers get `ctx.args` typed as the function's parameters (up to 6 handlers).
  *
  * @example
  * const getUser = capsule(
@@ -43,13 +47,54 @@ type Capsuled<F extends Fn, R> = (this: ThisParameterType<F>, ...args: Parameter
  * );
  * // (id: string) => Promise<User | null>
  */
-export function capsule<F extends Fn, const H extends Handlers<Parameters<F>>>(
+export function capsule<F extends Fn>(fn: F): Capsuled<F, Result<ReturnType<F>, never>>;
+export function capsule<F extends Fn, R1>(
+  fn: F,
+  h1: Any<R1, P<F>>,
+): Capsuled<F, Result<ReturnType<F>, R1>>;
+export function capsule<F extends Fn, R1, R2>(
+  fn: F,
+  h1: Handler<R1, P<F>>,
+  h2: Any<R2, P<F>>,
+): Capsuled<F, Result<ReturnType<F>, R1 | R2>>;
+export function capsule<F extends Fn, R1, R2, R3>(
+  fn: F,
+  h1: Handler<R1, P<F>>,
+  h2: Handler<R2, P<F>>,
+  h3: Any<R3, P<F>>,
+): Capsuled<F, Result<ReturnType<F>, R1 | R2 | R3>>;
+export function capsule<F extends Fn, R1, R2, R3, R4>(
+  fn: F,
+  h1: Handler<R1, P<F>>,
+  h2: Handler<R2, P<F>>,
+  h3: Handler<R3, P<F>>,
+  h4: Any<R4, P<F>>,
+): Capsuled<F, Result<ReturnType<F>, R1 | R2 | R3 | R4>>;
+export function capsule<F extends Fn, R1, R2, R3, R4, R5>(
+  fn: F,
+  h1: Handler<R1, P<F>>,
+  h2: Handler<R2, P<F>>,
+  h3: Handler<R3, P<F>>,
+  h4: Handler<R4, P<F>>,
+  h5: Any<R5, P<F>>,
+): Capsuled<F, Result<ReturnType<F>, R1 | R2 | R3 | R4 | R5>>;
+export function capsule<F extends Fn, R1, R2, R3, R4, R5, R6>(
+  fn: F,
+  h1: Handler<R1, P<F>>,
+  h2: Handler<R2, P<F>>,
+  h3: Handler<R3, P<F>>,
+  h4: Handler<R4, P<F>>,
+  h5: Handler<R5, P<F>>,
+  h6: Any<R6, P<F>>,
+): Capsuled<F, Result<ReturnType<F>, R1 | R2 | R3 | R4 | R5 | R6>>;
+/** Any number of handlers. Inline handlers here get `ctx.args: readonly unknown[]`. */
+export function capsule<F extends Fn, const H extends Handlers<P<F>>>(
   fn: F,
   ...handlers: H
 ): Capsuled<F, Result<ReturnType<F>, Out<H[number]>>>;
 export function capsule(
   fn: (...args: readonly unknown[]) => unknown,
-  ...handlers: readonly (Handler | Fallback)[]
+  ...handlers: readonly unknown[]
 ): (...args: readonly unknown[]) => unknown {
   if (typeof fn !== 'function') fail('first argument must be a function');
 
@@ -70,9 +115,9 @@ export function capsule(
   const settle = (error: unknown, args: readonly unknown[]): unknown => {
     const ctx: Ctx = { args };
     for (const matcher of matchers) {
-      if (matcher.test(error)) return matcher.run(error as never, ctx);
+      if (safely(matcher.test, error)) return matcher.run(error as never, ctx);
     }
-    if (fallback && !isAbortError(error)) return fallback.run(error, ctx);
+    if (fallback && !safely(isCancellation, error)) return fallback.run(error, ctx);
     throw error;
   };
 
@@ -96,7 +141,9 @@ export function capsule(
 }
 
 type Class<I = unknown> = abstract new (...args: never) => I;
-type Where<I> = { readonly [K in keyof I]?: I[K] } | ((error: I) => boolean);
+type Primitive = string | number | bigint | boolean | symbol | null | undefined;
+/** Property values are compared with `Object.is`, so only primitives are allowed. */
+type Where<I> = { readonly [K in keyof I]?: Extract<I[K], Primitive> } | ((error: I) => boolean);
 type Narrow<I, W> = W extends (error: I) => boolean ? I : I & W;
 
 /**
@@ -143,8 +190,7 @@ export function on(
   return makeHandler((error) => isInstance(error) && refine(error), assertFn(maybeHandler, 'on()'));
 }
 
-type Primitive = string | number | bigint | boolean | symbol | null | undefined;
-type Shape = Readonly<Record<string, Primitive>>;
+type Shape = Readonly<Record<PropertyKey, Primitive>>;
 
 /**
  * Match errors that have no usable class: by type guard, predicate, or property shape.
@@ -170,7 +216,7 @@ export function when(matcher: object, handler: (error: never, ctx: Ctx) => unkno
 
 /**
  * Catch-all for anything not matched by earlier handlers. Must be last.
- * Never receives `AbortError`, so cancellation keeps propagating.
+ * Never receives `AbortError` or `TimeoutError`, so cancellation keeps propagating.
  *
  * Use it to log + rethrow, or at a top-level boundary. Do not use it to silence errors.
  */
@@ -186,8 +232,20 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   return isObjectLike(value) && typeof value['then'] === 'function';
 }
 
-function isAbortError(error: unknown): boolean {
-  return isObjectLike(error) && error['name'] === 'AbortError';
+/** Cancellation signals that `otherwise` must never swallow. */
+function isCancellation(error: unknown): boolean {
+  if (!isObjectLike(error)) return false;
+  const name = error['name'];
+  return name === 'AbortError' || name === 'TimeoutError';
+}
+
+/** A matcher that throws (getter, Proxy, predicate bug) counts as "no match". */
+function safely(test: (error: unknown) => boolean, error: unknown): boolean {
+  try {
+    return test(error);
+  } catch {
+    return false;
+  }
 }
 
 function assertFn<T>(value: T, where: string): T {
@@ -201,7 +259,8 @@ function toMatcher(matcher: unknown, where: string): (error: unknown) => boolean
     return (error) => predicate(error) === true;
   }
   if (!isObjectLike(matcher)) return fail(`${where} expects a shape object or a predicate`);
-  const keys = Object.keys(matcher);
+  const keys = Reflect.ownKeys(matcher);
   if (keys.length === 0) fail(`${where} shape must have at least one key`);
-  return (error) => isObjectLike(error) && keys.every((key) => Object.is(error[key], matcher[key]));
+  return (error) =>
+    isObjectLike(error) && keys.every((key) => key in error && Object.is(error[key], matcher[key]));
 }

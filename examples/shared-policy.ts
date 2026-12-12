@@ -1,28 +1,20 @@
 // Recipe: define error policies once and spread them at every boundary.
-import { capsule, on, otherwise } from '@gplopes/capsule';
+// Declare policy arrays `as const` so their order (and `otherwise` being last) is preserved.
+import { capsule, otherwise } from '@gplopes/capsule';
 import { status } from '@gplopes/capsule/http';
-
-export class ValidationError extends Error {}
 
 declare const logger: { error(message: string, meta: object): void };
 
-/** Missing resources become `null` for callers. */
-export const notFoundAsNull = [status(404, () => null)] as const;
-
-/** Top-level boundary: log anything unexpected, then rethrow. Never swallow. */
-export const logAndRethrow = otherwise((error, { args }) => {
-  logger.error('Unhandled error at boundary', { error, args });
-  throw error;
-});
+/** Missing resources become `null` for callers; anything unexpected is logged and rethrown. */
+export const readPolicy = [
+  status(404, () => null),
+  otherwise((error, { args }) => {
+    logger.error('Unhandled error at boundary', { error, args });
+    throw error;
+  }),
+] as const;
 
 declare function loadInvoice(id: string): Promise<{ id: string; total: number }>;
 
 /** (id: string) => Promise<{ id: string; total: number } | null> */
-export const getInvoice = capsule(
-  loadInvoice,
-  ...notFoundAsNull,
-  on(ValidationError, (e) => {
-    throw e;
-  }),
-  logAndRethrow,
-);
+export const getInvoice = capsule(async (id: string) => loadInvoice(id), ...readPolicy);

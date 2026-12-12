@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -22,14 +23,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: llms-full.txt is up to date
+        run: git diff --exit-code llms-full.txt
 
   types-compat:
-    name: Type tests on TypeScript ${{ matrix.ts }}
+    name: Types on TypeScript ${{ matrix.ts }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        ts: ['5.4', '5.9']
+        ts: ['5.4', '5.9', '7']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,5 +40,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run build
       - run: npm i --no-save typescript@${{ matrix.ts }}
-      - run: npx tsc -p tsconfig.json
+      - name: Source + type tests
+        run: npx tsc -p tsconfig.json
+      - name: Consumer compiled against dist
+        run: |
+          mkdir -p test-dist/node_modules/@gplopes
+          ln -sfn ../../.. test-dist/node_modules/@gplopes/capsule
+          npx tsc -p test-dist

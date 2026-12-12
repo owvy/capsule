@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from 'vitest';
-import { capsule, on, otherwise, when, type Handler } from '../src/index.js';
+import { capsule, on, otherwise, when } from '../src/index.js';
 import { status, type StatusPattern } from '../src/http.js';
 
 class NotFound extends Error {
@@ -55,6 +55,59 @@ describe('return type inference', () => {
     expectTypeOf(fn).returns.toEqualTypeOf<Promise<string>>();
   });
 
+  it('any-returning fn → unknown; any-returning handler → unknown (no any leaks)', () => {
+    const parse = capsule(
+      (s: string) => JSON.parse(s),
+      on(SyntaxError, () => null),
+    );
+    expectTypeOf(parse).returns.toEqualTypeOf<unknown>();
+    const json = capsule(
+      async (): Promise<User> => ({ id: '1' }),
+      on(NotFound, async () => (await fetch('/x')).json()),
+    );
+    expectTypeOf(json).returns.toEqualTypeOf<Promise<unknown>>();
+  });
+
+  it('never-returning fn → just the fallbacks, sync', () => {
+    const fn = capsule(
+      (): never => {
+        throw new NotFound();
+      },
+      on(NotFound, () => 1 as const),
+    );
+    expectTypeOf(fn).returns.toEqualTypeOf<1>();
+  });
+
+  it('T | Promise<T> distributes per member', () => {
+    const fn = capsule(
+      (x: boolean) => (x ? (1 as const) : Promise.resolve(2)),
+      on(NotFound, () => 'nf' as const),
+    );
+    expectTypeOf(fn).returns.toEqualTypeOf<1 | 'nf' | Promise<number | 'nf'>>();
+  });
+
+  it('async handler returning void → undefined', () => {
+    const fn = capsule(
+      async (): Promise<number> => 1,
+      on(NotFound, async () => {}),
+    );
+    expectTypeOf(fn).returns.toEqualTypeOf<Promise<number | undefined>>();
+  });
+
+  it('more than 6 handlers still works (variadic)', () => {
+    const fn = capsule(
+      (): number => 1,
+      on(NotFound, () => 1 as const),
+      on(NotFound, () => 2 as const),
+      on(NotFound, () => 3 as const),
+      on(NotFound, () => 4 as const),
+      on(NotFound, () => 5 as const),
+      on(NotFound, () => 6 as const),
+      otherwise(() => 7 as const),
+    );
+    expectTypeOf(fn).returns.toEqualTypeOf<number>();
+  });
+
   it('otherwise contributes its return', () => {
     const fn = capsule(
       (): number => 1,
@@ -92,6 +145,11 @@ describe('error parameter typing', () => {
     on(HttpError, { nope: 1 }, () => null);
     // @ts-expect-error wrong value type
     on(HttpError, { status: '404' }, () => null);
+    class WithResponse extends Error {
+      response = { status: 1 };
+    }
+    // @ts-expect-error object values are compared by identity, so they are not allowed
+    on(WithResponse, { response: { status: 1 } }, () => null);
     on(
       HttpError,
       (e) => e.status > 499,
@@ -146,12 +204,19 @@ describe('this and args (#18, #19)', () => {
     expectTypeOf(m).thisParameter.toEqualTypeOf<{ base: number }>();
   });
 
-  it('ctx.args: typed when annotated via Handler, unknown[] by default — never any', () => {
-    on(NotFound, (_e, ctx) => {
-      expectTypeOf(ctx.args).toEqualTypeOf<readonly unknown[]>();
-    });
-    const typed: Handler<string, [id: string]> = on(NotFound, (_e, { args: [id] }) => id);
-    capsule(async (id: string) => id, typed);
+  it('ctx.args is inferred from the function for inline handlers (up to 6)', () => {
+    capsule(
+      async (id: string, n: number) => id + String(n),
+      on(NotFound, (_e, ctx) => {
+        expectTypeOf(ctx.args).toEqualTypeOf<[id: string, n: number]>();
+        return null;
+      }),
+      status(404, (_e, { args: [id] }) => expectTypeOf(id).toEqualTypeOf<string>()),
+      otherwise((_e, { args: [, n] }) => n),
+    );
+  });
+
+  it('pre-built handlers with other arg types are rejected', () => {
     const numeric = on<typeof NotFound, number, [n: number]>(NotFound, (_e, c) => c.args[0]);
     // @ts-expect-error handler expecting numeric args does not fit a string-arg function
     capsule(async (id: string) => id, numeric);

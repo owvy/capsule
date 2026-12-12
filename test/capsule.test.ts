@@ -213,7 +213,65 @@ describe('on()', () => {
   });
 });
 
+describe('shapes', () => {
+  it('matches symbol keys and requires every key to be present', () => {
+    const tag = Symbol('tag');
+    const tagged = Object.assign(new Error('x'), { [tag]: 1, code: 'A' });
+    expect(
+      capsule(
+        boom(tagged),
+        when({ [tag]: 1 }, () => 'sym'),
+      )(),
+    ).toBe('sym');
+    const untagged = Object.assign(new Error('x'), { code: 'A' });
+    expect(() =>
+      capsule(
+        boom(untagged),
+        when({ [tag]: 1, code: 'A' }, () => 'sym'),
+      )(),
+    ).toThrow(untagged);
+  });
+
+  it('an undefined value only matches a present key, not every error', () => {
+    const bug = new TypeError('bug');
+    expect(() =>
+      capsule(
+        boom(bug),
+        when({ code: undefined }, () => 'swallowed'),
+      )(),
+    ).toThrow(bug);
+    const explicit = Object.assign(new Error('x'), { code: undefined });
+    expect(
+      capsule(
+        boom(explicit),
+        when({ code: undefined }, () => 'ok'),
+      )(),
+    ).toBe('ok');
+  });
+
+  it('inherited properties (e.g. name on the prototype) match', () => {
+    class Named extends Error {}
+    Named.prototype.name = 'Named';
+    expect(
+      capsule(
+        boom(new Named()),
+        when({ name: 'Named' }, () => 'hit'),
+      )(),
+    ).toBe('hit');
+  });
+});
+
 describe('AbortError passthrough', () => {
+  it('otherwise never receives TimeoutError', async () => {
+    const fallback = vi.fn();
+    const fn = capsule(
+      () => Promise.reject(new DOMException('timed out', 'TimeoutError')),
+      otherwise(fallback),
+    );
+    await expect(fn()).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(fallback).not.toHaveBeenCalled();
+  });
+
   it('#15 otherwise never receives AbortError', async () => {
     const fallback = vi.fn();
     const signal = AbortSignal.abort();
@@ -313,19 +371,76 @@ describe('call semantics', () => {
     await expect(outer()).resolves.toBe('outer');
   });
 
-  it('#24 throwing predicate propagates and skips the rest', () => {
-    const predicateError = new Error('predicate');
+  it('#24 a throwing matcher counts as no match; the original error survives', () => {
+    const original = new NotFound();
     const fn = capsule(
-      boom(new NotFound()),
+      boom(original),
       when(
         () => {
-          throw predicateError;
+          throw new Error('predicate bug');
         },
         () => 'never',
       ),
-      otherwise(() => 'never'),
     );
-    expect(() => fn()).toThrow(predicateError);
+    expect(() => fn()).toThrow(original);
+
+    const withFallback = capsule(
+      boom(original),
+      when(
+        () => {
+          throw new Error('predicate bug');
+        },
+        () => 'never',
+      ),
+      otherwise(() => 'fallback'),
+    );
+    expect(withFallback()).toBe('fallback');
+  });
+
+  it('throwing getters and revoked proxies do not replace the error', () => {
+    expect.assertions(4);
+    const getterBoom = Object.defineProperty({}, 'code', {
+      get() {
+        throw new Error('getter boom');
+      },
+    });
+    expect(() =>
+      capsule(
+        boom(getterBoom),
+        when({ code: 'X' }, () => 1),
+      )(),
+    ).toThrow(expect.objectContaining({}) as Error);
+    try {
+      capsule(
+        boom(getterBoom),
+        when({ code: 'X' }, () => 1),
+      )();
+    } catch (e) {
+      expect(e).toBe(getterBoom);
+    }
+
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    try {
+      capsule(
+        boom(proxy),
+        on(NotFound, () => 1),
+      )();
+    } catch (e) {
+      expect(e).toBe(proxy);
+    }
+
+    const nameBoom = Object.defineProperty({}, 'name', {
+      get() {
+        throw new Error('name boom');
+      },
+    });
+    expect(
+      capsule(
+        boom(nameBoom),
+        otherwise(() => 'fb'),
+      )(),
+    ).toBe('fb');
   });
 
   it('#27 void handler yields undefined', () => {

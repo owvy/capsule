@@ -2,3 +2,4 @@ dist
 coverage
 llms-full.txt
 package-lock.json
+test-dist/node_modules
