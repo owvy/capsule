@@ -1,0 +1,346 @@
+# capsule
+
+> Declarative, typed catch policies for TypeScript functions. Wrap a function once with ordered handlers: first match wins, unmatched errors rethrow unchanged, handler return values become typed fallbacks. Sync and async. Zero dependencies, about 1 kB. npm: @gplopes/capsule
+
+Import: `import { capsule, on, when, otherwise } from '@gplopes/capsule'`. HTTP helpers come from `@gplopes/capsule/http` (`status`, `getStatus`, `assertOk`, `HttpStatusError`).
+
+Rules: first match wins · unmatched rethrows unchanged · handler return = result · throw inside a handler to translate · `otherwise` is last and skips AbortError · `this` and call args (`ctx.args`) preserved · invalid setup throws TypeError at wrap time.
+
+Canonical form: `capsule(async (id: string) => load(id), on(NotFoundError, () => null), status('5xx', () => cached()))`
+
+## Docs
+
+- [README](https://github.com/gplopes/capsule#readme): API, semantics, recipes, when not to use it
+- [Agent guide](https://github.com/gplopes/capsule/blob/main/AGENTS.md#adopting-capsule): conventions for applying capsule consistently across a codebase
+
+## Examples
+
+- [Recipes](https://github.com/gplopes/capsule/tree/main/examples): repository, HTTP client, shared policies, abort; each file is type-checked in CI
+
+## Optional
+
+- [llms-full.txt](https://github.com/gplopes/capsule/blob/main/llms-full.txt): llms.txt, README, the adoption guide and all examples in one file
+
+---
+
+# capsule
+
+**Declarative, typed catch policies for TypeScript functions.**
+Wrap a function once with ordered handlers. First match wins, unmatched errors rethrow, and whatever a handler returns becomes a typed fallback. Sync and async. Zero dependencies, about 1 kB.
+
+```ts
+import { capsule, on } from '@gplopes/capsule';
+import { status, assertOk } from '@gplopes/capsule/http';
+
+const getUser = capsule(
+  async (id: string): Promise<User> => (await assertOk(await fetch(`/users/${id}`))).json(),
+  status(404, () => null), // fallback value
+  on(ZodError, (e) => {
+    throw new ValidationError(e); // translate
+  }),
+);
+
+const user = await getUser('42'); // User | null, fully inferred
+```
+
+- **Rethrow by default.** Only the errors you name are handled. Everything else propagates unchanged, so bugs never vanish.
+- **Typed fallbacks.** The wrapped function's return type is `original | handler returns`.
+- **Call sites don't change.** The wrapper has the same parameters, `this`, `name` and `length`, and it stays async when the original was async.
+- **Policies are data.** Handler arrays can be shared and spread across a codebase.
+- **Strict.** There is no `any` in the published types. The library is built with `strict`, `exactOptionalPropertyTypes` and `isolatedDeclarations`.
+
+## Install
+
+```sh
+npm install @gplopes/capsule
+```
+
+Ships ESM and CJS, with types for both. Requires Node ≥ 22 or any modern runtime (Bun, Deno, browsers).
+
+## API
+
+### `capsule(fn, ...handlers)`
+
+Returns a function with `fn`'s signature. Handlers are tried in order and the first match runs. Its return value becomes the result, or it throws to translate the error. If nothing matches, the original error is rethrown.
+
+### `on(Class | Class[], handler)` / `on(Class, where, handler)`
+
+Matches with `instanceof`. `where` is either a partial object of the instance's properties, where every key must match by `Object.is`, or a predicate.
+
+```ts
+on(NotFoundError, () => null);
+on([TimeoutError, NetworkError], () => cached());
+on(HttpError, { status: 404, code: 'NO_USER' }, () => null);
+on(
+  HttpError,
+  (e) => e.status >= 500,
+  () => retryLater(),
+);
+```
+
+The handler receives the **instance**, typed as such, plus `ctx` (`{ args }`, the original call arguments).
+
+### `when(shape | predicate | guard, handler)`
+
+For errors without a usable class: Node system errors, driver errors, cross-realm errors, thrown strings.
+
+```ts
+when({ code: 'ECONNRESET' }, () => retry());
+when(
+  (e): e is QuotaError => isQuotaError(e),
+  (e) => e.resetAt,
+);
+```
+
+### `otherwise(handler)`
+
+Catch-all, and it must be the last handler. It **never receives `AbortError`**, so cancellation keeps propagating. Use it to log and rethrow, or at a top-level boundary. Don't use it to silence errors.
+
+### `@gplopes/capsule/http`
+
+| Export                            | What it does                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `status(404 \| [..] \| '5xx', h)` | Matches by HTTP status. The handler's `ctx.status` holds the code.                                                             |
+| `getStatus(error)`                | Reads `.status`, `.statusCode` or `.response.status` (fetch, axios, ky, ofetch). Returns an integer in 100–599 or `undefined`. |
+| `assertOk(response)`              | `fetch` doesn't throw on 4xx/5xx; this does, with a `HttpStatusError`.                                                         |
+| `HttpStatusError`                 | `{ status, response }`, and supports `cause`.                                                                                  |
+
+## Semantics
+
+1. Handlers are tried in declaration order. **The first match wins** and exactly one handler runs.
+2. **Unmatched errors rethrow unchanged.** The error is the same object, with no wrapping and no added `cause`.
+3. A handler's return value becomes the result, awaited for async functions. A throw inside a handler propagates.
+4. Non-`Error` throwables (strings, `null`, plain objects) are never coerced. Class and shape matchers skip primitives.
+5. `otherwise` must be last and appear at most once, and it never receives `AbortError`. Explicit matchers can still catch it.
+6. `this` is forwarded to `fn`. Handlers get `ctx.args`.
+7. Invalid setup throws `TypeError` **at wrap time**, not at call time: `otherwise` not last, an empty shape, an invalid status pattern, or an unbranded handler.
+8. If `fn` is not `async` but returns a promise _and_ throws synchronously, the error is handled synchronously. Prefer `async` functions.
+9. There is no global state, no logging and no patching. Module evaluation has no side effects.
+
+## Recipes
+
+Every recipe is in [`examples/`](./examples) and is type-checked in CI.
+
+**Shared policies.** Define them once, spread them everywhere:
+
+```ts
+export const notFoundAsNull = [status(404, () => null)] as const;
+export const logAndRethrow = otherwise((error, { args }) => {
+  logger.error('Unhandled', { error, args });
+  throw error;
+});
+
+export const getInvoice = capsule(loadInvoice, ...notFoundAsNull, logAndRethrow);
+```
+
+**Translate infrastructure errors into domain errors:**
+
+```ts
+export const createUser = capsule(
+  async (user: NewUser) => db.insertUser(user),
+  when({ code: '23505' }, () => {
+    throw new ConflictError('User already exists');
+  }),
+);
+```
+
+## When not to use capsule
+
+| You want                                               | Use                           |
+| ------------------------------------------------------ | ----------------------------- |
+| Errors as typed values, `andThen` chains               | `neverthrow`, `better-result` |
+| Exhaustive handling of tagged errors, an effect system | `Effect` (`catchTag`)         |
+| General pattern matching                               | `ts-pattern`                  |
+| Turning a sync throw into a rejection, once            | `Promise.try`                 |
+
+capsule is for codebases that keep plain `throw` and want **one consistent, reviewable catch policy at each boundary**. TypeScript can't know what a function throws, so capsule doesn't pretend to track error types. It types what you _return_.
+
+## For AI coding agents
+
+- [`AGENTS.md`](./AGENTS.md#adopting-capsule) has the rules for applying capsule across a codebase. Copy that section into your repo.
+- [`llms.txt`](./llms.txt) and [`llms-full.txt`](./llms-full.txt) are shipped in the npm package.
+
+## Migrating from the pre-release API
+
+| Before                                        | Now                                                 |
+| --------------------------------------------- | --------------------------------------------------- |
+| `Capsule(fn)(...h)` / `SyncCapsule(fn)(...h)` | `capsule(fn, ...h)`                                 |
+| `CaughtError(Cls, cb)`                        | `on(Cls, cb)`, where `cb` now receives the instance |
+| `CaughtErrorBy<E>(['status', 404], cb)`       | `on(E, { status: 404 }, cb)` or `status(404, cb)`   |
+| `UnCaughtError(cb)`                           | `otherwise(cb)`, which must be last                 |
+
+Unmatched errors now **rethrow** where before they returned `undefined`, and handler return values are now the result. See [CHANGELOG](./CHANGELOG.md).
+
+## License
+
+MIT
+
+---
+
+## Adopting capsule
+
+Rules for agents introducing `@gplopes/capsule` into a codebase. Apply them consistently.
+
+1. **Wrap at boundaries, not everywhere.** That means repositories and data access, external API clients, route and queue handlers, and jobs. Pure functions don't need capsule.
+2. **Only catch what you can handle.** Each handler must return a meaningful fallback or translate the error into a domain error. Unknown errors must propagate.
+3. **Never silence errors.** Don't write `otherwise(() => undefined)` or `otherwise(() => null)`. Use `otherwise` only to log and rethrow, or at the outermost boundary (an HTTP 500 response, a job failure record).
+4. **Matcher preference:** `on(Class)`, then `on(Class, { key: value })`, then `when({ key: value })`, then `when(predicate)`. Use `status()` from `@gplopes/capsule/http` for HTTP errors.
+5. **Share policies.** Put reusable handler arrays in one module (for example `src/errors/policies.ts`) and spread them: `capsule(fn, ...notFoundAsNull, logAndRethrow)`.
+6. **Fallbacks are part of the contract.** The inferred return type includes them, for example `Promise<User | null>`. Update callers, and don't cast the fallback away.
+7. **Use `async` functions** for async work. Always call `assertOk(response)` after `fetch`.
+8. **Respect cancellation.** `otherwise` already skips `AbortError`, so don't catch it unless you intend to.
+9. **Don't mix paradigms.** If the codebase uses `neverthrow`, `better-result` or `Effect`, don't introduce capsule.
+
+### Migration recipe: try/catch → capsule
+
+```ts
+// Before
+async function findUser(id: string) {
+  try {
+    return await db.users.get(id);
+  } catch (e) {
+    if (e instanceof NotFoundError) return null;
+    throw e;
+  }
+}
+
+// After
+const findUser = capsule(
+  async (id: string) => db.users.get(id),
+  on(NotFoundError, () => null),
+);
+```
+
+Leave a try/catch alone if it relies on `finally`, manages a resource, or does its handling in the middle of the function body.
+
+---
+
+## Examples (type-checked in CI)
+
+### examples/abort.ts
+
+```ts
+// Recipe: cancellation keeps propagating through `otherwise`.
+import { capsule, otherwise, when } from '@gplopes/capsule';
+
+declare function search(query: string, signal: AbortSignal): Promise<string[]>;
+
+/** Ignore cancellations explicitly; everything else falls back to an empty list. */
+export const searchOrEmpty = capsule(
+  search,
+  when({ name: 'AbortError' }, () => 'cancelled' as const),
+  otherwise(() => [] as string[]),
+);
+```
+
+### examples/http-client.ts
+
+```ts
+// Recipe: a typed fetch client with HTTP fallbacks.
+import { capsule, on } from '@gplopes/capsule';
+import { assertOk, status } from '@gplopes/capsule/http';
+
+interface Product {
+  id: string;
+  name: string;
+}
+
+export class UpstreamUnavailable extends Error {
+  constructor(readonly status: number) {
+    super(`Upstream returned ${String(status)}`);
+  }
+}
+
+declare const cache: { get(id: string): Product | undefined };
+
+/** (id: string, signal?: AbortSignal) => Promise<Product | null | undefined> */
+export const getProduct = capsule(
+  async (id: string, signal?: AbortSignal): Promise<Product> => {
+    const response = assertOk(
+      await fetch(`https://api.example.com/products/${id}`, { signal: signal ?? null }),
+    );
+    return (await response.json()) as Product;
+  },
+  status(404, () => null),
+  status('5xx', (_e, { args: [id], status: code }) => {
+    const cached = typeof id === 'string' ? cache.get(id) : undefined;
+    if (!cached) throw new UpstreamUnavailable(code);
+    return cached;
+  }),
+  on(TypeError, () => {
+    // fetch() network failures surface as TypeError
+    throw new UpstreamUnavailable(0);
+  }),
+);
+```
+
+### examples/repository.ts
+
+```ts
+// Recipe: a repository that returns `null` on not-found and translates driver errors.
+import { capsule, on, when } from '@gplopes/capsule';
+
+export class NotFoundError extends Error {}
+export class ConflictError extends Error {}
+export class DomainError extends Error {}
+
+interface User {
+  id: string;
+  email: string;
+}
+
+declare const db: {
+  findUser(id: string): Promise<User>;
+  insertUser(user: User): Promise<User>;
+};
+
+/** (id: string) => Promise<User | null> */
+export const findUser = capsule(
+  async (id: string) => db.findUser(id),
+  on(NotFoundError, () => null),
+);
+
+/** (user: User) => Promise<User> — unique violations become a domain error. */
+export const createUser = capsule(
+  async (user: User) => db.insertUser(user),
+  when({ code: '23505' }, (_e, { args: [user] }) => {
+    throw new ConflictError(`User ${String((user as User | undefined)?.email)} already exists`);
+  }),
+  on(Error, (e) => {
+    throw new DomainError('Could not create user', { cause: e });
+  }),
+);
+```
+
+### examples/shared-policy.ts
+
+```ts
+// Recipe: define error policies once and spread them at every boundary.
+import { capsule, on, otherwise } from '@gplopes/capsule';
+import { status } from '@gplopes/capsule/http';
+
+export class ValidationError extends Error {}
+
+declare const logger: { error(message: string, meta: object): void };
+
+/** Missing resources become `null` for callers. */
+export const notFoundAsNull = [status(404, () => null)] as const;
+
+/** Top-level boundary: log anything unexpected, then rethrow. Never swallow. */
+export const logAndRethrow = otherwise((error, { args }) => {
+  logger.error('Unhandled error at boundary', { error, args });
+  throw error;
+});
+
+declare function loadInvoice(id: string): Promise<{ id: string; total: number }>;
+
+/** (id: string) => Promise<{ id: string; total: number } | null> */
+export const getInvoice = capsule(
+  loadInvoice,
+  ...notFoundAsNull,
+  on(ValidationError, (e) => {
+    throw e;
+  }),
+  logAndRethrow,
+);
+```

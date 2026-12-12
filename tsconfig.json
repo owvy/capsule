@@ -1,15 +1,24 @@
 {
   "compilerOptions": {
-    "noImplicitAny": true,
-    "outDir": "build/types",
-    "module": "esnext",
-    "target": "es5",
-    "sourceMap": true,
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
     "declaration": true,
-    "emitDeclarationOnly": true,
-    "lib": ["es2018", "dom"],
-    "moduleResolution": "node",
-    "strict": true
+    "skipLibCheck": true,
+    "noEmit": true,
+    "paths": {
+      "@gplopes/capsule": ["./src/index.ts"],
+      "@gplopes/capsule/http": ["./src/http.ts"]
+    }
   },
-  "include": ["src"]
+  "include": ["src", "test", "examples"]
 }

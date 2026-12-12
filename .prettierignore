@@ -1,0 +1,4 @@
+dist
+coverage
+llms-full.txt
+package-lock.json

@@ -1,0 +1,22 @@
+# capsule
+
+> Declarative, typed catch policies for TypeScript functions. Wrap a function once with ordered handlers: first match wins, unmatched errors rethrow unchanged, handler return values become typed fallbacks. Sync and async. Zero dependencies, about 1 kB. npm: @gplopes/capsule
+
+Import: `import { capsule, on, when, otherwise } from '@gplopes/capsule'`. HTTP helpers come from `@gplopes/capsule/http` (`status`, `getStatus`, `assertOk`, `HttpStatusError`).
+
+Rules: first match wins · unmatched rethrows unchanged · handler return = result · throw inside a handler to translate · `otherwise` is last and skips AbortError · `this` and call args (`ctx.args`) preserved · invalid setup throws TypeError at wrap time.
+
+Canonical form: `capsule(async (id: string) => load(id), on(NotFoundError, () => null), status('5xx', () => cached()))`
+
+## Docs
+
+- [README](https://github.com/gplopes/capsule#readme): API, semantics, recipes, when not to use it
+- [Agent guide](https://github.com/gplopes/capsule/blob/main/AGENTS.md#adopting-capsule): conventions for applying capsule consistently across a codebase
+
+## Examples
+
+- [Recipes](https://github.com/gplopes/capsule/tree/main/examples): repository, HTTP client, shared policies, abort; each file is type-checked in CI
+
+## Optional
+
+- [llms-full.txt](https://github.com/gplopes/capsule/blob/main/llms-full.txt): llms.txt, README, the adoption guide and all examples in one file
