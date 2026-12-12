@@ -4,7 +4,7 @@
 Wrap a function and say which errors you handle and what to return instead. Everything else rethrows untouched, and the fallbacks are typed. Zero dependencies, about 1 kB.
 
 ```ts
-import { capsule, on, throwIfNotOk } from '@gplopes/capsule';
+import { capsule, on, throwIfNotOk } from '@owvy/capsule';
 
 const getUser = capsule(
   async (id: string) => parseUser(await throwIfNotOk(await fetch(`/users/${id}`)).json()),
@@ -46,7 +46,7 @@ Only with plain `fetch`. **`fetch` doesn't throw on 404 or 500**: it returns a r
 ## Install
 
 ```sh
-npm install @gplopes/capsule
+npm install @owvy/capsule
 ```
 
 ESM and CJS, with types for both. Node ≥ 22 or any modern runtime (Bun, Deno, browsers). TypeScript ≥ 5.4 with `moduleResolution` set to `node16`, `nodenext` or `bundler`.

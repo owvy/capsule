@@ -1,5 +1,5 @@
 // Recipe: a typed fetch client with HTTP fallbacks.
-import { throwIfNotOk, capsule, on } from '@gplopes/capsule';
+import { throwIfNotOk, capsule, on } from '@owvy/capsule';
 
 interface Product {
   id: string;

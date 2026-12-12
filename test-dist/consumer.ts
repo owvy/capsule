@@ -1,5 +1,5 @@
 // Compiled against the built package (dist) on the oldest supported TypeScript.
-import { throwIfNotOk, capsule, on, otherwise } from '@gplopes/capsule';
+import { throwIfNotOk, capsule, on, otherwise } from '@owvy/capsule';
 
 class NotFound extends Error {}
 

@@ -1,5 +1,5 @@
 // The README's opening example, kept compiling.
-import { throwIfNotOk, capsule, on } from '@gplopes/capsule';
+import { throwIfNotOk, capsule, on } from '@owvy/capsule';
 
 interface User {
   id: string;

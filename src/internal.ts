@@ -6,7 +6,7 @@
  * Brand that marks handler objects. `Symbol.for` keeps handlers interoperable when the
  * ESM and CJS builds are both loaded in one process (dual-package hazard).
  */
-export const KIND: unique symbol = Symbol.for('@gplopes/capsule/handler') as never;
+export const KIND: unique symbol = Symbol.for('@owvy/capsule/handler') as never;
 
 /** Context passed to every handler: the exact arguments the wrapped function was called with. */
 export interface Ctx<A extends readonly unknown[] = readonly unknown[]> {

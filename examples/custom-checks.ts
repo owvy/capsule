@@ -1,5 +1,5 @@
 // Recipe: anything that needs logic goes in otherwise(). Return a value, or rethrow.
-import { capsule, on, otherwise } from '@gplopes/capsule';
+import { capsule, on, otherwise } from '@owvy/capsule';
 
 declare function search(query: string, signal: AbortSignal): Promise<string[]>;
 

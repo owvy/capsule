@@ -33,7 +33,7 @@ This file has two audiences. **Contributing** is for agents working on this repo
 
 ## Adopting capsule
 
-Rules for agents introducing `@gplopes/capsule` into a codebase. There is **one way** to do each thing, so apply it consistently.
+Rules for agents introducing `@owvy/capsule` into a codebase. There is **one way** to do each thing, so apply it consistently.
 
 1. **Wrap at boundaries, not everywhere.** That means repositories and data access, external API clients, route and queue handlers, and jobs. Pure functions don't need capsule.
 2. **Only catch what you can handle.** Each `on` must return a meaningful fallback or translate the error into a domain error. Unknown errors must propagate.

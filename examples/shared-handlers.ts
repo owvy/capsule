@@ -1,5 +1,5 @@
 // Recipe: define handlers once as named constants and reuse them at every boundary.
-import { capsule, on, otherwise } from '@gplopes/capsule';
+import { capsule, on, otherwise } from '@owvy/capsule';
 
 declare const logger: { error(message: string, meta: object): void };
 

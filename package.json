@@ -1,5 +1,5 @@
 {
-  "name": "@gplopes/capsule",
+  "name": "@owvy/capsule",
   "version": "2.0.0",
   "description": "One tiny wrapper for error handling in TypeScript: capsule(fn, on(NotFound, null), on({ status: 404 }, null)). Unmatched errors rethrow, fallbacks are typed. Zero deps.",
   "keywords": [
@@ -13,13 +13,13 @@
     "llms"
   ],
   "license": "MIT",
-  "author": "gplopes (https://github.com/gplopes)",
+  "author": "owvy (https://github.com/owvy)",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/gplopes/capsule.git"
+    "url": "git+https://github.com/owvy/capsule.git"
   },
-  "homepage": "https://github.com/gplopes/capsule#readme",
-  "bugs": "https://github.com/gplopes/capsule/issues",
+  "homepage": "https://github.com/owvy/capsule#readme",
+  "bugs": "https://github.com/owvy/capsule/issues",
   "type": "module",
   "sideEffects": false,
   "engines": {
@@ -72,7 +72,7 @@
   ],
   "publishConfig": {
     "access": "public",
-    "provenance": true
+    "registry": "https://registry.npmjs.org/"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.6",

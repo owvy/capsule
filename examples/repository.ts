@@ -1,5 +1,5 @@
 // Recipe: a repository that returns `null` on not-found and translates driver errors.
-import { capsule, on } from '@gplopes/capsule';
+import { capsule, on } from '@owvy/capsule';
 
 export class NotFoundError extends Error {}
 export class ConflictError extends Error {}

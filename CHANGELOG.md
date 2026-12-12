@@ -2,7 +2,7 @@
 
 ## 2.0.0
 
-First npm release, published as `@gplopes/capsule`. This is a rewrite of the pre-release `Capsule`/`SyncCapsule` API, built around one wrapper and one matcher.
+First npm release, published as `@owvy/capsule`. This is a rewrite of the pre-release `Capsule`/`SyncCapsule` API, built around one wrapper and one matcher.
 
 ### API
 

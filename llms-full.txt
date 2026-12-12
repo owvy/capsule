@@ -1,8 +1,8 @@
 # capsule
 
-> One tiny wrapper for error handling in TypeScript. `capsule(fn, ...handlers)` keeps fn's signature; `on(match, then)` handles matching errors; unmatched errors rethrow unchanged; fallbacks are typed. Zero dependencies, about 1 kB. npm: @gplopes/capsule
+> One tiny wrapper for error handling in TypeScript. `capsule(fn, ...handlers)` keeps fn's signature; `on(match, then)` handles matching errors; unmatched errors rethrow unchanged; fallbacks are typed. Zero dependencies, about 1 kB. npm: @owvy/capsule
 
-The whole API: `import { capsule, on, otherwise, throwIfNotOk } from '@gplopes/capsule'` (plus the `HttpStatusError` class).
+The whole API: `import { capsule, on, otherwise, throwIfNotOk } from '@owvy/capsule'` (plus the `HttpStatusError` class).
 
 - `on(Class | [Class, ...], then)`: instanceof match
 - `on({ key: primitive, ... }, then)`: every key present and equal; `status` is HTTP-aware (`404`, `[404, 409]`, `'5xx'`; reads status/statusCode/response.status; code in `ctx.status`)
@@ -16,16 +16,16 @@ Example: `capsule(async (id: string) => load(id), on(NotFoundError, null), on({ 
 
 ## Docs
 
-- [README](https://github.com/gplopes/capsule#readme): cheat sheet, rules, recipes, when not to use it
-- [Agent guide](https://github.com/gplopes/capsule/blob/main/AGENTS.md#adopting-capsule): conventions for applying capsule consistently across a codebase
+- [README](https://github.com/owvy/capsule#readme): cheat sheet, rules, recipes, when not to use it
+- [Agent guide](https://github.com/owvy/capsule/blob/main/AGENTS.md#adopting-capsule): conventions for applying capsule consistently across a codebase
 
 ## Examples
 
-- [Recipes](https://github.com/gplopes/capsule/tree/main/examples): repository, HTTP client, shared handlers, custom checks; each file is type-checked in CI
+- [Recipes](https://github.com/owvy/capsule/tree/main/examples): repository, HTTP client, shared handlers, custom checks; each file is type-checked in CI
 
 ## Optional
 
-- [llms-full.txt](https://github.com/gplopes/capsule/blob/main/llms-full.txt): llms.txt, README, the adoption guide and all examples in one file
+- [llms-full.txt](https://github.com/owvy/capsule/blob/main/llms-full.txt): llms.txt, README, the adoption guide and all examples in one file
 
 ---
 
@@ -35,7 +35,7 @@ Example: `capsule(async (id: string) => load(id), on(NotFoundError, null), on({ 
 Wrap a function and say which errors you handle and what to return instead. Everything else rethrows untouched, and the fallbacks are typed. Zero dependencies, about 1 kB.
 
 ```ts
-import { capsule, on, throwIfNotOk } from '@gplopes/capsule';
+import { capsule, on, throwIfNotOk } from '@owvy/capsule';
 
 const getUser = capsule(
   async (id: string) => parseUser(await throwIfNotOk(await fetch(`/users/${id}`)).json()),
@@ -77,7 +77,7 @@ Only with plain `fetch`. **`fetch` doesn't throw on 404 or 500**: it returns a r
 ## Install
 
 ```sh
-npm install @gplopes/capsule
+npm install @owvy/capsule
 ```
 
 ESM and CJS, with types for both. Node ≥ 22 or any modern runtime (Bun, Deno, browsers). TypeScript ≥ 5.4 with `moduleResolution` set to `node16`, `nodenext` or `bundler`.
@@ -174,7 +174,7 @@ MIT
 
 ## Adopting capsule
 
-Rules for agents introducing `@gplopes/capsule` into a codebase. There is **one way** to do each thing, so apply it consistently.
+Rules for agents introducing `@owvy/capsule` into a codebase. There is **one way** to do each thing, so apply it consistently.
 
 1. **Wrap at boundaries, not everywhere.** That means repositories and data access, external API clients, route and queue handlers, and jobs. Pure functions don't need capsule.
 2. **Only catch what you can handle.** Each `on` must return a meaningful fallback or translate the error into a domain error. Unknown errors must propagate.
@@ -219,7 +219,7 @@ Leave a try/catch alone if it relies on `finally`, manages a resource, or does i
 
 ```ts
 // Recipe: anything that needs logic goes in otherwise(). Return a value, or rethrow.
-import { capsule, on, otherwise } from '@gplopes/capsule';
+import { capsule, on, otherwise } from '@owvy/capsule';
 
 declare function search(query: string, signal: AbortSignal): Promise<string[]>;
 
@@ -238,7 +238,7 @@ export const searchProducts = capsule(
 
 ```ts
 // Recipe: a typed fetch client with HTTP fallbacks.
-import { throwIfNotOk, capsule, on } from '@gplopes/capsule';
+import { throwIfNotOk, capsule, on } from '@owvy/capsule';
 
 interface Product {
   id: string;
@@ -280,7 +280,7 @@ export const getProduct = capsule(
 
 ```ts
 // The README's opening example, kept compiling.
-import { throwIfNotOk, capsule, on } from '@gplopes/capsule';
+import { throwIfNotOk, capsule, on } from '@owvy/capsule';
 
 interface User {
   id: string;
@@ -303,7 +303,7 @@ export const getUser = capsule(
 
 ```ts
 // Recipe: a repository that returns `null` on not-found and translates driver errors.
-import { capsule, on } from '@gplopes/capsule';
+import { capsule, on } from '@owvy/capsule';
 
 export class NotFoundError extends Error {}
 export class ConflictError extends Error {}
@@ -334,7 +334,7 @@ export const createUser = capsule(
 
 ```ts
 // Recipe: define handlers once as named constants and reuse them at every boundary.
-import { capsule, on, otherwise } from '@gplopes/capsule';
+import { capsule, on, otherwise } from '@owvy/capsule';
 
 declare const logger: { error(message: string, meta: object): void };
 
