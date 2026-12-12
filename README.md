@@ -1,36 +1,140 @@
-# Capsule
+# capsule
 
-## Description
+**One tiny wrapper for error handling in TypeScript.**
+Wrap a function and say which errors you handle and what to return instead. Everything else rethrows untouched, and the fallbacks are typed. Zero dependencies, about 1 kB.
 
-Capsule is a lightweight function wrapper designed to enhance error handling in your codebase with grace and simplicity. With Capsule, managing errors becomes intuitive and flexible, allowing for cleaner and more robust code.
+```ts
+import { capsule, on, throwIfNotOk } from '@owvy/capsule';
 
-## Usage
-
-By encapsulating any function with `Capsule` or `SyncCapsule`, you enable it to return another function where error handlers can be seamlessly integrated. Capsule offers multiple ways to catch and manage errors:
-
-- `CatchError(ErrorInstance, callback)`: Utilize specific error instances for targeted handling.
-- `CatchErrorBy([key, value], callback)`: Match errors based on key-value pairs, such as "[status, 404]".
-- `UnCaughtError(callback)`: Define a fallback for any unforeseen errors.
-
-Capsule operates non-invasively, meaning it won't propagate errors unless instructed to do so explicitly. If you wish to bubble up an error, simply re-throw it:
-
-```typescript
-UnCaughtError((error) => {
-    throw error;
-});
-```
-
-Furthermore, Capsule optimizes error handling by employing a first-match approach. Once a match is found, it exits the check.
-
-```tsx
-const requestData = Capsule(async (id: string) => {
-    const response = await fetch(`.../${id}`);
-    const responseData = await response.json();
-    return responseData.data;
-})(
-UnCaughtError((error) => console.log("Unknown error:", error)),
-CatchErrorBy(["status", 401], (error) => console.log("Unauthorized access:", error))
+const getUser = capsule(
+  async (id: string) => parseUser(await throwIfNotOk(await fetch(`/users/${id}`)).json()),
+  on({ status: 404 }, null), // fallback value
+  on(SchemaError, (e) => {
+    throw new ValidationError('Invalid user payload', { cause: e }); // translate
+  }),
 );
 
-const result = await requestData("<id>");
+const user = await getUser('42'); // User | null, fully inferred
 ```
+
+## Cheat sheet
+
+```ts
+capsule(fn, ...handlers); // same signature as fn; sync stays sync, async stays async
+
+on(NotFoundError, null); // a class        → instanceof
+on([Timeout, Offline], () => cached); // several classes
+on({ code: 'ECONNRESET' }, retry); // a shape        → every key present and equal
+on({ status: 404 }, null); // HTTP: 404, [404, 409] or '5xx'
+
+otherwise((e) => {
+  log(e);
+  throw e;
+}); // the rest. Custom checks go here.
+
+throwIfNotOk(await fetch(url)); // fetch doesn't throw on 4xx/5xx; this does
+```
+
+The second argument of `on` is **the value to return**, or **a function** `(error, ctx) => value`. Throw inside the function to translate the error. `ctx.args` holds the original call arguments, typed. For `status` shapes, `ctx.status` holds the matched code.
+
+That's the whole API.
+
+### Do I need `throwIfNotOk`?
+
+Only with plain `fetch`. **`fetch` doesn't throw on 404 or 500**: it returns a response with `ok: false`. capsule only sees thrown errors, so `throwIfNotOk` turns a bad response into a `HttpStatusError` that `on({ status })` can match. Clients like axios, ky, ofetch and got already throw errors that carry a status, so `on({ status })` works with them directly.
+
+## Install
+
+```sh
+npm install @owvy/capsule
+```
+
+ESM and CJS, with types for both. Node ≥ 22 or any modern runtime (Bun, Deno, browsers). TypeScript ≥ 5.4 with `moduleResolution` set to `node16`, `nodenext` or `bundler`.
+
+## Rules
+
+1. **Handlers run in order and the first match wins.**
+2. **Unmatched errors rethrow unchanged.** It's the same object, with no wrapping, so bugs never vanish.
+3. **`on` takes data, never logic:** a class, a list of classes, or a shape. Passing a predicate is a compile error and a `TypeError`. Put custom checks in `otherwise`.
+4. **Shapes:** every key must be present on the error and equal by `Object.is`. Symbol keys and inherited properties count, and values must be primitives. `status` is reserved for HTTP: it reads `status`, `statusCode` or `response.status` (fetch wrappers, axios, ky).
+5. **`otherwise`** takes a function, must be last, and appears at most once. It **never receives `AbortError` or `TimeoutError`**, so cancellation keeps propagating. To handle them, match them explicitly: `on({ name: 'AbortError' }, …)`.
+6. **Types:** the return type is `original | fallbacks`. A `void` handler adds `undefined`. `any` never leaks; it becomes `unknown`.
+7. **Invalid setup fails at wrap time**, not at call time.
+8. **Sync or async is decided by what `fn` returns.** Two caveats:
+   - Pass `async` functions. A non-async function that throws _before_ returning its promise is handled synchronously.
+   - Returned thenables become native Promises, so lazy query builders run immediately. Wrap the function that `await`s them instead.
+9. A matcher that hits a throwing getter or a revoked Proxy counts as "no match". `this`, `name` and `length` are preserved. There is no global state and nothing happens on import.
+
+## Recipes
+
+Each one is a type-checked file in [`examples/`](./examples).
+
+**Reuse handlers.** They're just values:
+
+```ts
+export const notFoundIsNull = on({ status: 404 }, null);
+export const logAndRethrow = otherwise((error, { args }) => {
+  logger.error('Unhandled error at boundary', { error, args });
+  throw error;
+});
+
+export const getInvoice = capsule(
+  async (id: string) => loadInvoice(id),
+  notFoundIsNull,
+  logAndRethrow,
+);
+```
+
+**Translate infrastructure errors into domain errors:**
+
+```ts
+export const createUser = capsule(
+  async (user: User) => db.insertUser(user),
+  on({ code: '23505' }, (e, { args: [user] }) => {
+    throw new ConflictError(`User ${user.email} already exists`, { cause: e });
+  }),
+);
+```
+
+**Custom checks live in `otherwise`:**
+
+```ts
+export const searchProducts = capsule(
+  search,
+  on({ name: 'AbortError' }, 'cancelled' as const),
+  otherwise((e) => {
+    if (e instanceof Error && e.message.includes('rate limit')) return [];
+    throw e;
+  }),
+);
+```
+
+## When not to use capsule
+
+| You want                                               | Use                           |
+| ------------------------------------------------------ | ----------------------------- |
+| Errors as typed values, `andThen` chains               | `neverthrow`, `better-result` |
+| Exhaustive handling of tagged errors, an effect system | `Effect` (`catchTag`)         |
+| General pattern matching                               | `ts-pattern`                  |
+
+capsule is for codebases that keep plain `throw` and want **one obvious way to handle errors at each boundary**.
+
+## For AI coding agents
+
+- [`AGENTS.md`](./AGENTS.md#adopting-capsule) has rules for applying capsule consistently across a codebase. Copy that section into your repo.
+- [`llms.txt`](./llms.txt) and [`llms-full.txt`](./llms-full.txt) are shipped in the npm package.
+
+## Migrating from the pre-release API
+
+| Before                                        | Now                                         |
+| --------------------------------------------- | ------------------------------------------- |
+| `Capsule(fn)(...h)` / `SyncCapsule(fn)(...h)` | `capsule(fn, ...h)`                         |
+| `CaughtError(Cls, cb)`                        | `on(Cls, cb)`, where `cb` gets the instance |
+| `CaughtErrorBy<E>(['status', 404], cb)`       | `on({ status: 404 }, cb)`                   |
+| `UnCaughtError(cb)`                           | `otherwise(cb)`, which must be last         |
+
+Unmatched errors now **rethrow**; before, they returned `undefined`. Handler return values are now the result. See [CHANGELOG](./CHANGELOG.md).
+
+## License
+
+MIT

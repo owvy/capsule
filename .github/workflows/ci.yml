@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: llms-full.txt is up to date
+        run: git diff --exit-code llms-full.txt
+
+  types-compat:
+    name: Types on TypeScript ${{ matrix.ts }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ts: ['5.4', '5.9', '7']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm i --no-save typescript@${{ matrix.ts }}
+      - name: Source + type tests
+        run: npx tsc -p tsconfig.json
+      - name: Consumer compiled against dist
+        run: |
+          mkdir -p test-dist/node_modules/@owvy
+          ln -sfn ../../.. test-dist/node_modules/@owvy/capsule
+          npx tsc -p test-dist

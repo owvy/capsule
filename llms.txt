@@ -1,0 +1,28 @@
+# capsule
+
+> One tiny wrapper for error handling in TypeScript. `capsule(fn, ...handlers)` keeps fn's signature; `on(match, then)` handles matching errors; unmatched errors rethrow unchanged; fallbacks are typed. Zero dependencies, about 1 kB. npm: @owvy/capsule
+
+The whole API: `import { capsule, on, otherwise, throwIfNotOk } from '@owvy/capsule'` (plus the `HttpStatusError` class).
+
+- `on(Class | [Class, ...], then)`: instanceof match
+- `on({ key: primitive, ... }, then)`: every key present and equal; `status` is HTTP-aware (`404`, `[404, 409]`, `'5xx'`; reads status/statusCode/response.status; code in `ctx.status`)
+- `then` = a value to return, or `(error, ctx) => value` (throw inside to translate; `ctx.args` = typed call args)
+- `otherwise((error, ctx) => …)`: last, function only; custom checks go here; never receives AbortError/TimeoutError
+- `throwIfNotOk(response)`: makes fetch throw `HttpStatusError` on 4xx/5xx
+
+Rules: first match wins · `on` takes data, never predicates · pass `async` functions · reuse handlers as named constants · never silence errors in `otherwise`.
+
+Example: `capsule(async (id: string) => load(id), on(NotFoundError, null), on({ status: '5xx' }, () => cached()))`
+
+## Docs
+
+- [README](https://github.com/owvy/capsule#readme): cheat sheet, rules, recipes, when not to use it
+- [Agent guide](https://github.com/owvy/capsule/blob/main/AGENTS.md#adopting-capsule): conventions for applying capsule consistently across a codebase
+
+## Examples
+
+- [Recipes](https://github.com/owvy/capsule/tree/main/examples): repository, HTTP client, shared handlers, custom checks; each file is type-checked in CI
+
+## Optional
+
+- [llms-full.txt](https://github.com/owvy/capsule/blob/main/llms-full.txt): llms.txt, README, the adoption guide and all examples in one file
