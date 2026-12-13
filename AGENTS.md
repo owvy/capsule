@@ -6,7 +6,7 @@ This file has two audiences. **Contributing** is for agents working on this repo
 
 ### Commands
 
-- `npm run check` runs everything CI runs: typecheck, lint, tests with type tests and coverage, build, `publint`, `attw`, size budget and the no-`any` check. Run it before finishing.
+- `npm run check` runs lint (the strict [`@owvy/config`](https://github.com/owvy/config) ESLint and Prettier rules), typecheck, tests with type tests and coverage, build, the size budget and the no-`any` check. Run it before finishing. CI also runs `publint`, `attw` and `knip`, and checks the types on TypeScript 5.4, 5.9 and 7.
 - `npm test` runs the runtime tests (`test/*.test.ts`) and type tests (`test/*.test-d.ts`).
 - `npm run build` builds `dist/` with tsdown and regenerates `llms-full.txt`.
 
@@ -29,7 +29,7 @@ This file has two audiences. **Contributing** is for agents working on this repo
 - Every behaviour change needs a **runtime test and a type test**. Coverage must stay at 100%.
 - README snippets must mirror a compiling file in `examples/`, which `tsc` checks. The opening example lives in `examples/readme.ts`.
 - Keep `llms.txt`, `README.md` and this file consistent. `llms-full.txt` is generated, so don't edit it by hand.
-- Update `CHANGELOG.md`.
+- Give the PR a [Conventional Commits](https://www.conventionalcommits.org/) title (`fix: …`, `feat: …`, `feat!: …` for breaking changes). PRs are squash-merged, and release-please writes `CHANGELOG.md` and the version from those titles. Don't edit either by hand.
 
 ## Adopting capsule
 

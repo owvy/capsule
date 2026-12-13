@@ -1,13 +1,13 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  test: {
-    include: ['test/**/*.test.ts'],
-    typecheck: { include: ['test/**/*.test-d.ts'], tsconfig: './tsconfig.json' },
-    coverage: {
-      provider: 'v8',
-      include: ['src/**'],
-      thresholds: { branches: 100, functions: 100, lines: 100, statements: 100 },
-    },
-  },
+	test: {
+		include: ['test/**/*.test.ts'],
+		typecheck: { include: ['test/**/*.test-d.ts'], tsconfig: './tsconfig.json' },
+		coverage: {
+			provider: 'v8',
+			include: ['src/**'],
+			thresholds: { branches: 100, functions: 100, lines: 100, statements: 100 },
+		},
+	},
 });

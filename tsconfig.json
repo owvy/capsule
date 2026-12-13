@@ -1,24 +1,9 @@
 {
+  "extends": "@owvy/config/tsconfig/base.json",
   "compilerOptions": {
-    "target": "ES2022",
     "lib": ["ES2022", "DOM"],
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
     "types": ["node"],
-    "strict": true,
-    "exactOptionalPropertyTypes": true,
-    "noUncheckedIndexedAccess": true,
-    "noImplicitOverride": true,
-    "noPropertyAccessFromIndexSignature": true,
-    "noFallthroughCasesInSwitch": true,
-    "verbatimModuleSyntax": true,
-    "declaration": true,
-    "skipLibCheck": true,
-    "noEmit": true,
-    "paths": {
-      "@owvy/capsule": ["./src/index.ts"],
-      "@owvy/capsule/http": ["./src/http.ts"]
-    }
+    "paths": { "@owvy/capsule": ["./src/index.ts"] }
   },
-  "include": ["src", "test", "examples"]
+  "include": ["src", "test", "examples", "scripts", "*.ts"]
 }

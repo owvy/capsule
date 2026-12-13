@@ -78,11 +78,7 @@ export const logAndRethrow = otherwise((error, { args }) => {
   throw error;
 });
 
-export const getInvoice = capsule(
-  async (id: string) => loadInvoice(id),
-  notFoundIsNull,
-  logAndRethrow,
-);
+export const getInvoice = capsule(async (id: string) => loadInvoice(id), notFoundIsNull, logAndRethrow);
 ```
 
 **Translate infrastructure errors into domain errors:**
