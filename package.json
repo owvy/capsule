@@ -52,15 +52,15 @@
   "scripts": {
     "build": "tsdown && node scripts/build-llms.mjs",
     "typecheck": "tsc -p tsconfig.src.json && tsc -p tsconfig.json",
-    "lint": "eslint .",
-    "format": "prettier --write .",
+    "lint": "eslint . --max-warnings=0 && prettier --check .",
+    "format": "prettier --write . && eslint --fix .",
     "test": "vitest run --typecheck --coverage",
     "test:types": "vitest run --typecheck.only",
     "size": "size-limit",
-    "check:pkg": "publint && attw --pack . --profile node16",
     "check:any": "node scripts/check-no-any.mjs",
-    "check": "npm run typecheck && npm run lint && npm test && npm run build && npm run check:pkg && npm run size && npm run check:any",
-    "prepublishOnly": "npm run check"
+    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:dist",
+    "prepublishOnly": "npm run check",
+    "test:dist": "size-limit && node scripts/check-no-any.mjs"
   },
   "size-limit": [
     {
@@ -75,18 +75,16 @@
     "registry": "https://registry.npmjs.org/"
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "^0.18.6",
-    "@eslint/js": "^10.0.1",
+    "@owvy/config": "^0.2.0",
     "@size-limit/preset-small-lib": "^14.3.0",
     "@types/node": "^22.20.8",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
     "prettier": "^3.10.2",
-    "publint": "^0.3.25",
     "size-limit": "^14.3.0",
     "tsdown": "^0.23.10",
     "typescript": "~6.0",
-    "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"
-  }
+  },
+  "prettier": "@owvy/config/prettier"
 }

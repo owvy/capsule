@@ -4,28 +4,17 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_call:
+  workflow_dispatch: # the release workflow runs CI on release-please PRs
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node: [22, 24]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci
-      - run: npm run check
-      - name: llms-full.txt is up to date
-        run: git diff --exit-code llms-full.txt
+  ci:
+    uses: owvy/.github/.github/workflows/node-ci.yml@main
 
+  # capsule promises its types work on older TypeScript, so check source, type tests and the built
+  # declarations on each version. tsconfig.compat.json is standalone: @owvy/config needs TS 5.8+.
   types-compat:
     name: Types on TypeScript ${{ matrix.ts }}
     runs-on: ubuntu-latest
@@ -34,8 +23,10 @@ jobs:
       matrix:
         ts: ['5.4', '5.9', '7']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -43,9 +34,24 @@ jobs:
       - run: npm run build
       - run: npm i --no-save typescript@${{ matrix.ts }}
       - name: Source + type tests
-        run: npx tsc -p tsconfig.json
+        run: npx tsc -p tsconfig.compat.json
       - name: Consumer compiled against dist
         run: |
           mkdir -p test-dist/node_modules/@owvy
           ln -sfn ../../.. test-dist/node_modules/@owvy/capsule
           npx tsc -p test-dist
+
+  llms:
+    name: llms-full.txt is up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: git diff --exit-code llms-full.txt

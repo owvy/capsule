@@ -1,5 +1,5 @@
 {
-  "extends": "./tsconfig.json",
-  "compilerOptions": { "isolatedDeclarations": true, "types": [] },
+  "extends": "@owvy/config/tsconfig/lib.json",
+  "compilerOptions": { "lib": ["ES2022", "DOM"] },
   "include": ["src"]
 }
