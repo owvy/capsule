@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.0.0](https://github.com/owvy/capsule/compare/capsule-v2.0.0...capsule-v3.0.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* otherwise() now receives TimeoutError. To keep the old behaviour, add on({ name: 'TimeoutError' }, (e) => { throw e; }) before otherwise().
+
+### Features
+
+* match error.cause, a fetch no-answer recipe, and stricter typing and checks ([#6](https://github.com/owvy/capsule/issues/6)) ([eae5043](https://github.com/owvy/capsule/commit/eae50438eeb3bdb6366dd88cab3e57ae5300fa7a))
+* on(Class, shape, then) matches a class and a shape together ([#4](https://github.com/owvy/capsule/issues/4)) ([cfdd197](https://github.com/owvy/capsule/commit/cfdd197bbf4c966bcee58afa4ec91996d2660734))
+
+
+### Bug Fixes
+
+* otherwise() receives TimeoutError; only AbortError is skipped ([#3](https://github.com/owvy/capsule/issues/3)) ([69237f3](https://github.com/owvy/capsule/commit/69237f31be13ffe1d0217987877e749c8eff2813))
+
 ## 2.0.0
 
 First npm release, published as `@owvy/capsule`. This is a rewrite of the pre-release `Capsule`/`SyncCapsule` API, built around one wrapper and one matcher.
