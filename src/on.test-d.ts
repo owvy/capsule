@@ -53,6 +53,14 @@ describe('error typing per matcher', () => {
 		on({ cause: 'quota' }, (e) => expectTypeOf(e.cause).toEqualTypeOf<'quota'>());
 	});
 
+	it('a nested cause is typed at every depth; status stays out of the error type', () => {
+		on({ cause: { cause: NotFound } }, (e) => expectTypeOf(e.cause.cause).toEqualTypeOf<NotFound>());
+		on({ cause: { cause: { code: 'X', status: '5xx' } } }, (e) => {
+			expectTypeOf(e.cause.cause.code).toEqualTypeOf<'X'>();
+			expectTypeOf(e.cause.cause).not.toHaveProperty('status');
+		});
+	});
+
 	it('otherwise → unknown', () => {
 		otherwise((e) => expectTypeOf(e).toEqualTypeOf<unknown>());
 	});

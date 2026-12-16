@@ -35,13 +35,13 @@ type ValidShape<S> = S extends object
 						: unknown
 				: unknown
 	: never;
-/** What a matched `cause` is known to be: the class instance, or the nested shape (one level typed). */
+/** What a matched `cause` is known to be: the class instance, or the nested shape, at every depth. */
 type MatchedCause<C> = C extends Class
 	? InstanceType<C>
 	: C extends readonly Class[]
 		? InstanceType<C[number]>
 		: C extends object
-			? { readonly [K in Exclude<keyof C, 'status'>]: C[K] }
+			? Matched<C>
 			: C;
 type Matched<S> = { readonly [K in Exclude<keyof S, 'status'>]: K extends 'cause' ? MatchedCause<S[K]> : S[K] };
 type StatusCtx<S> = 'status' extends keyof S ? { readonly status: number } : unknown;

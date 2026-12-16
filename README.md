@@ -107,12 +107,18 @@ const noAnswer = (error: unknown): never => {
   throw new NoAnswer('The request got no answer', { cause: error });
 };
 
-export const fetchAnswer = capsule(
-  async (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
-  on(TypeError, noAnswer), // safe: the wrapped function is fetch alone
+const send = capsule(
+  async (request: Request) => fetch(request),
+  on(TypeError, noAnswer), // fetch's network failure; the message differs per runtime
   on({ name: 'TimeoutError' }, noAnswer), // AbortSignal.timeout ran out
 );
+
+// new Request() runs outside the capsule, so a bad URL or header stays a bug, not "no answer".
+export const fetchAnswer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+  send(new Request(input, init));
 ```
+
+The [full recipe](examples/fetch-network.ts) also reads the body (`readJson`), where the connection can still drop.
 
 **Custom checks live in `otherwise`:**
 

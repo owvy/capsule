@@ -12,15 +12,33 @@ const noAnswer = (error: unknown): never => {
 };
 
 /**
- * `fetch`, throwing `NoAnswer` when no answer came. fetch reports a network failure as a
- * `TypeError` whose message differs per runtime ("fetch failed" in Node, "Failed to fetch" in
- * Chrome, "Load failed" in Safari), so match the class, not the message. That is narrow enough
- * here because the wrapped function is fetch alone. `AbortError` (a real cancel) still propagates.
+ * Sends a request that is already built. fetch reports a network failure as a `TypeError` whose
+ * message differs per runtime ("fetch failed" in Node, "Failed to fetch" in Chrome, "Load failed"
+ * in Safari), so match the class, not the message. `AbortError` (a real cancel) still propagates.
+ * In a browser, a CORS refusal is the same `TypeError`, so it also counts as no answer.
  */
-export const fetchAnswer = capsule(
-	async (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
+const send = capsule(
+	async (request: Request) => fetch(request),
 	on(TypeError, noAnswer),
 	on({ name: 'TimeoutError' }, noAnswer), // AbortSignal.timeout ran out
+);
+
+/**
+ * `fetch`, throwing `NoAnswer` when no answer came. `new Request()` runs first, outside the
+ * capsule, so a mistake in the call (a bad URL, a bad header, a body on GET) stays a `TypeError`
+ * and is not mistaken for the network.
+ */
+export const fetchAnswer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+	send(new Request(input, init));
+
+/**
+ * Reads a JSON body. The connection can still drop (`TypeError`) or the time limit run out while
+ * the body arrives, so those are no answer too. Invalid JSON is a `SyntaxError`: a bad answer, so it propagates.
+ */
+export const readJson = capsule(
+	async (response: Response): Promise<unknown> => response.json(),
+	on(TypeError, noAnswer),
+	on({ name: 'TimeoutError' }, noAnswer),
 );
 
 interface Status {
@@ -33,7 +51,7 @@ declare function parseStatus(body: unknown): Status;
 export const serviceStatus = capsule(
 	async () => {
 		const response = await fetchAnswer('https://status.example.com', { signal: AbortSignal.timeout(5000) });
-		return parseStatus(await throwIfNotOk(response).json());
+		return parseStatus(await readJson(throwIfNotOk(response)));
 	},
 	on(NoAnswer, null),
 	on({ status: '5xx' }, null),

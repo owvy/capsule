@@ -140,12 +140,18 @@ const noAnswer = (error: unknown): never => {
   throw new NoAnswer('The request got no answer', { cause: error });
 };
 
-export const fetchAnswer = capsule(
-  async (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
-  on(TypeError, noAnswer), // safe: the wrapped function is fetch alone
+const send = capsule(
+  async (request: Request) => fetch(request),
+  on(TypeError, noAnswer), // fetch's network failure; the message differs per runtime
   on({ name: 'TimeoutError' }, noAnswer), // AbortSignal.timeout ran out
 );
+
+// new Request() runs outside the capsule, so a bad URL or header stays a bug, not "no answer".
+export const fetchAnswer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+  send(new Request(input, init));
 ```
+
+The [full recipe](examples/fetch-network.ts) also reads the body (`readJson`), where the connection can still drop.
 
 **Custom checks live in `otherwise`:**
 
@@ -212,7 +218,7 @@ Rules for agents introducing `@owvy/capsule` into a codebase. There is **one way
 6. **Reuse handlers as named constants** in one module (for example `src/errors/handlers.ts`): `export const notFoundIsNull = on({ status: 404 }, null)`, used as `capsule(fn, notFoundIsNull, logAndRethrow)`.
 7. **Fallbacks are part of the contract.** The inferred return type includes them, for example `Promise<User | null>`. Update callers, and don't cast the fallback away.
 8. **Pass `async` functions.** If the function you wrap is not `async` but returns a promise, wrap it as `capsule(async (...a) => f(...a), …)`. Don't wrap lazy query builders; wrap the function that awaits them. With plain `fetch`, always call `throwIfNotOk(await fetch(url))`; axios, ky, ofetch and got already throw errors with a status. For a request that gets no answer (offline, timed out), use the `fetchAnswer` recipe in `examples/fetch-network.ts`.
-9. **Keep matchers narrow.** `on(Error)` or `on(TypeError)` also catches programming bugs. Match on a specific class, status or code. One exception: around a function that is **only** a `fetch` call, `on(TypeError, …)` is how you catch a network failure, since fetch throws nothing else and its message differs per runtime. Narrow it with `cause` where you can.
+9. **Keep matchers narrow.** `on(Error)` or `on(TypeError)` also catches programming bugs. Match on a specific class, status or code. One exception: around a function that is **only** `fetch(request)` with a `Request` built beforehand, `on(TypeError, …)` is how you catch a network failure, since its message differs per runtime. Build the `Request` outside the capsule: fetch also throws a `TypeError` for a bad URL, header or body, and those are bugs. Narrow it with `cause` where you can. The `fetchAnswer` recipe does this.
 10. **Several clients can share a status.** `{ status }` also reads `statusCode` and `response.status`, so `on({ status: 404 }, …)` matches every client's 404. When the wrapped function calls more than one, use `on(ApiError, { status: 404 }, …)`.
 11. **Respect cancellation.** `otherwise` already skips `AbortError`, so match it explicitly only if you mean it. A `TimeoutError` (for example from `AbortSignal.timeout`) is a failure, so `otherwise` handles it like any other.
 12. **Don't mix paradigms.** If the codebase uses `neverthrow`, `better-result` or `Effect`, don't introduce capsule.
@@ -278,15 +284,33 @@ const noAnswer = (error: unknown): never => {
 };
 
 /**
- * `fetch`, throwing `NoAnswer` when no answer came. fetch reports a network failure as a
- * `TypeError` whose message differs per runtime ("fetch failed" in Node, "Failed to fetch" in
- * Chrome, "Load failed" in Safari), so match the class, not the message. That is narrow enough
- * here because the wrapped function is fetch alone. `AbortError` (a real cancel) still propagates.
+ * Sends a request that is already built. fetch reports a network failure as a `TypeError` whose
+ * message differs per runtime ("fetch failed" in Node, "Failed to fetch" in Chrome, "Load failed"
+ * in Safari), so match the class, not the message. `AbortError` (a real cancel) still propagates.
+ * In a browser, a CORS refusal is the same `TypeError`, so it also counts as no answer.
  */
-export const fetchAnswer = capsule(
-	async (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
+const send = capsule(
+	async (request: Request) => fetch(request),
 	on(TypeError, noAnswer),
 	on({ name: 'TimeoutError' }, noAnswer), // AbortSignal.timeout ran out
+);
+
+/**
+ * `fetch`, throwing `NoAnswer` when no answer came. `new Request()` runs first, outside the
+ * capsule, so a mistake in the call (a bad URL, a bad header, a body on GET) stays a `TypeError`
+ * and is not mistaken for the network.
+ */
+export const fetchAnswer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+	send(new Request(input, init));
+
+/**
+ * Reads a JSON body. The connection can still drop (`TypeError`) or the time limit run out while
+ * the body arrives, so those are no answer too. Invalid JSON is a `SyntaxError`: a bad answer, so it propagates.
+ */
+export const readJson = capsule(
+	async (response: Response): Promise<unknown> => response.json(),
+	on(TypeError, noAnswer),
+	on({ name: 'TimeoutError' }, noAnswer),
 );
 
 interface Status {
@@ -299,7 +323,7 @@ declare function parseStatus(body: unknown): Status;
 export const serviceStatus = capsule(
 	async () => {
 		const response = await fetchAnswer('https://status.example.com', { signal: AbortSignal.timeout(5000) });
-		return parseStatus(await throwIfNotOk(response).json());
+		return parseStatus(await readJson(throwIfNotOk(response)));
 	},
 	on(NoAnswer, null),
 	on({ status: '5xx' }, null),
