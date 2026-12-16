@@ -5,5 +5,5 @@
     "types": ["node"],
     "paths": { "@owvy/capsule": ["./src/index.ts"] }
   },
-  "include": ["src", "test", "examples", "scripts", "*.ts"]
+  "include": ["src", "examples", "scripts", "*.ts"]
 }

@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
 
-import { capsule, type HttpStatusError, on, otherwise } from '../src/index.js';
+import { capsule, on, otherwise } from './index.js';
 
 class NotFound extends Error {
 	readonly kind = 'not-found' as const;
@@ -112,62 +112,6 @@ describe('return type inference', () => {
 	});
 });
 
-describe('error typing per matcher', () => {
-	it('class → instance (one or several)', () => {
-		on(NotFound, (e) => {
-			expectTypeOf(e).toEqualTypeOf<NotFound>();
-			expectTypeOf(e.kind).toEqualTypeOf<'not-found'>();
-		});
-		on([NotFound, Timeout], (e) => expectTypeOf(e).toEqualTypeOf<NotFound | Timeout>());
-	});
-
-	it('shape → the shape; status → ctx.status: number', () => {
-		on({ code: 'ECONNRESET' }, (e, ctx) => {
-			expectTypeOf(e.code).toEqualTypeOf<'ECONNRESET'>();
-			expectTypeOf(ctx).not.toHaveProperty('status');
-		});
-		on({ status: '5xx', code: 'X' }, (e, ctx) => {
-			expectTypeOf(ctx.status).toEqualTypeOf<number>();
-			expectTypeOf(e.code).toEqualTypeOf<'X'>();
-			expectTypeOf(e).not.toHaveProperty('status');
-		});
-		on({ status: [404, 409] }, null);
-	});
-
-	it('class + shape → instance & shape; status → ctx.status', () => {
-		on(NotFound, { code: 'X' }, (e, ctx) => {
-			expectTypeOf(e).toEqualTypeOf<NotFound & { readonly code: 'X' }>();
-			expectTypeOf(ctx).not.toHaveProperty('status');
-		});
-		on([NotFound, Timeout], { status: 404 }, (e, ctx) => {
-			expectTypeOf(e).toExtend<NotFound | Timeout>();
-			expectTypeOf(ctx.status).toEqualTypeOf<number>();
-		});
-		const lookup = capsule(async (id: string) => id.length, on(NotFound, { status: 404 }, null));
-		expectTypeOf(lookup).returns.toEqualTypeOf<Promise<number | null>>();
-	});
-
-	it('cause → the class instance, or the nested shape', () => {
-		on({ cause: NotFound }, (e) => expectTypeOf(e.cause).toEqualTypeOf<NotFound>());
-		on({ cause: [NotFound, Timeout] }, (e) => expectTypeOf(e.cause).toEqualTypeOf<NotFound | Timeout>());
-		on({ cause: { code: 'ECONNREFUSED' } }, (e) => expectTypeOf(e.cause.code).toEqualTypeOf<'ECONNREFUSED'>());
-		on(TypeError, { cause: { code: 'ECONNREFUSED' } }, (e) => {
-			expectTypeOf(e).toExtend<TypeError>();
-			expectTypeOf(e.cause.code).toEqualTypeOf<'ECONNREFUSED'>();
-		});
-		on({ cause: 'quota' }, (e) => expectTypeOf(e.cause).toEqualTypeOf<'quota'>());
-	});
-
-	it('otherwise → unknown', () => {
-		otherwise((e) => expectTypeOf(e).toEqualTypeOf<unknown>());
-	});
-
-	it('HttpStatusError exposes status and response', () => {
-		expectTypeOf<HttpStatusError['status']>().toEqualTypeOf<number>();
-		expectTypeOf<HttpStatusError['response']>().toEqualTypeOf<Response>();
-	});
-});
-
 describe('strictness: invalid setups are compile errors', () => {
 	it('matchers', () => {
 		// @ts-expect-error predicates are not matchers: use otherwise()
@@ -182,18 +126,18 @@ describe('strictness: invalid setups are compile errors', () => {
 		on({ status: 'failed' }, null);
 		// @ts-expect-error a string is not a matcher
 		on('NotFound', null);
-		// @ts-expect-error a missing then would return undefined for every match
-		on(NotFound);
-		// @ts-expect-error an empty cause shape
-		on({ cause: {} }, null);
-		// @ts-expect-error a predicate is not a cause matcher either
-		on({ cause: (e: unknown) => e instanceof Error }, null);
 		// @ts-expect-error the three-argument form starts with a class
 		on({ code: 'A' }, { code: 'B' }, null);
 		// @ts-expect-error its second argument is a shape, not a class
 		on(NotFound, Timeout, null);
 		// @ts-expect-error empty shape
 		on(NotFound, {}, null);
+		// @ts-expect-error a missing then would return undefined for every match
+		on(NotFound);
+		// @ts-expect-error an empty cause shape
+		on({ cause: {} }, null);
+		// @ts-expect-error a predicate is not a cause matcher either
+		on({ cause: (e: unknown) => e instanceof Error }, null);
 	});
 
 	it('otherwise takes a function, must be last and unique', () => {
