@@ -121,6 +121,19 @@ describe('error typing per matcher', () => {
 		on({ status: [404, 409] }, null);
 	});
 
+	it('class + shape → instance & shape; status → ctx.status', () => {
+		on(NotFound, { code: 'X' }, (e, ctx) => {
+			expectTypeOf(e).toEqualTypeOf<NotFound & { readonly code: 'X' }>();
+			expectTypeOf(ctx).not.toHaveProperty('status');
+		});
+		on([NotFound, Timeout], { status: 404 }, (e, ctx) => {
+			expectTypeOf(e).toExtend<NotFound | Timeout>();
+			expectTypeOf(ctx.status).toEqualTypeOf<number>();
+		});
+		const lookup = capsule(async (id: string) => id.length, on(NotFound, { status: 404 }, null));
+		expectTypeOf(lookup).returns.toEqualTypeOf<Promise<number | null>>();
+	});
+
 	it('otherwise → unknown', () => {
 		otherwise((e) => expectTypeOf(e).toEqualTypeOf<unknown>());
 	});
@@ -145,6 +158,12 @@ describe('strictness: invalid setups are compile errors', () => {
 		on({ status: 'failed' }, null);
 		// @ts-expect-error a string is not a matcher
 		on('NotFound', null);
+		// @ts-expect-error the three-argument form starts with a class
+		on({ code: 'A' }, { code: 'B' }, null);
+		// @ts-expect-error its second argument is a shape, not a class
+		on(NotFound, Timeout, null);
+		// @ts-expect-error empty shape
+		on(NotFound, {}, null);
 	});
 
 	it('otherwise takes a function, must be last and unique', () => {
