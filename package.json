@@ -58,9 +58,10 @@
     "test:types": "vitest run --typecheck.only",
     "size": "size-limit",
     "check:any": "node scripts/check-no-any.mjs",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:dist",
+    "check": "npm run lint && npm run typecheck && npm test && npm run test:mutation && npm run build && npm run test:dist",
     "prepublishOnly": "npm run check",
-    "test:dist": "size-limit && node scripts/check-no-any.mjs"
+    "test:dist": "size-limit && node scripts/check-no-any.mjs && node scripts/check-package.mjs",
+    "test:mutation": "stryker run"
   },
   "size-limit": [
     {
@@ -77,9 +78,12 @@
   "devDependencies": {
     "@owvy/config": "^0.2.0",
     "@size-limit/preset-small-lib": "^14.3.0",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^22.20.8",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
+    "eslint-plugin-functional": "^10.0.1",
     "prettier": "^3.10.2",
     "size-limit": "^14.3.0",
     "tsdown": "^0.23.10",

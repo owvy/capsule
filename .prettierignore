@@ -6,3 +6,5 @@ package-lock.json
 test-dist/node_modules
 **/CHANGELOG.md
 .release-please-manifest.json
+.stryker-tmp
+reports

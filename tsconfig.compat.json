@@ -17,5 +17,5 @@
     "noEmit": true,
     "paths": { "@owvy/capsule": ["./src/index.ts"] }
   },
-  "include": ["src", "test", "examples"]
+  "include": ["src", "examples"]
 }
