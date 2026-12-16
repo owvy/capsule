@@ -26,6 +26,7 @@ on(NotFoundError, null); // a class        → instanceof
 on([Timeout, Offline], () => cached); // several classes
 on({ code: 'ECONNRESET' }, retry); // a shape        → every key present and equal
 on({ status: 404 }, null); // HTTP: 404, [404, 409] or '5xx'
+on(ApiError, { status: 404 }, null); // a class AND a shape: only ApiError's 404
 
 otherwise((e) => {
   log(e);
@@ -56,14 +57,15 @@ ESM and CJS, with types for both. Node ≥ 22 or any modern runtime (Bun, Deno, 
 1. **Handlers run in order and the first match wins.**
 2. **Unmatched errors rethrow unchanged.** It's the same object, with no wrapping, so bugs never vanish.
 3. **`on` takes data, never logic:** a class, a list of classes, or a shape. Passing a predicate is a compile error and a `TypeError`. Put custom checks in `otherwise`.
-4. **Shapes:** every key must be present on the error and equal by `Object.is`. Symbol keys and inherited properties count, and values must be primitives. `status` is reserved for HTTP: it reads `status`, `statusCode` or `response.status` (fetch wrappers, axios, ky).
-5. **`otherwise`** takes a function, must be last, and appears at most once. It **never receives `AbortError`**, so cancellation keeps propagating. To handle it, match it explicitly: `on({ name: 'AbortError' }, …)`. A `TimeoutError` (from `AbortSignal.timeout`) is a failure, not a cancellation, so it does reach `otherwise`.
-6. **Types:** the return type is `original | fallbacks`. A `void` handler adds `undefined`. `any` never leaks; it becomes `unknown`.
-7. **Invalid setup fails at wrap time**, not at call time.
-8. **Sync or async is decided by what `fn` returns.** Two caveats:
+4. **Class and shape together:** `on(Class, shape, then)` matches only when both do. Use it when other errors could share the shape, for example a 404 from another client. Don't drop `then`: with two arguments, `on(ApiError, { status: 404 })` means "return the object `{ status: 404 }` for **every** `ApiError`".
+5. **Shapes:** every key must be present on the error and equal by `Object.is`. Symbol keys and inherited properties count, and values must be primitives. `status` is reserved for HTTP: it reads `status`, `statusCode` or `response.status` (fetch wrappers, axios, ky).
+6. **`otherwise`** takes a function, must be last, and appears at most once. It **never receives `AbortError`**, so cancellation keeps propagating. To handle it, match it explicitly: `on({ name: 'AbortError' }, …)`. A `TimeoutError` (from `AbortSignal.timeout`) is a failure, not a cancellation, so it does reach `otherwise`.
+7. **Types:** the return type is `original | fallbacks`. A `void` handler adds `undefined`. `any` never leaks; it becomes `unknown`.
+8. **Invalid setup fails at wrap time**, not at call time.
+9. **Sync or async is decided by what `fn` returns.** Two caveats:
    - Pass `async` functions. A non-async function that throws _before_ returning its promise is handled synchronously.
    - Returned thenables become native Promises, so lazy query builders run immediately. Wrap the function that `await`s them instead.
-9. A matcher that hits a throwing getter or a revoked Proxy counts as "no match". `this`, `name` and `length` are preserved. There is no global state and nothing happens on import.
+10. A matcher that hits a throwing getter or a revoked Proxy counts as "no match". `this`, `name` and `length` are preserved. There is no global state and nothing happens on import.
 
 ## Recipes
 
