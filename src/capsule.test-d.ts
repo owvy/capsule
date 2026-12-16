@@ -26,6 +26,19 @@ describe('return type inference', () => {
 		expectTypeOf(fn).returns.toEqualTypeOf<number | 'nf'>();
 	});
 
+	it('an async handler on a sync function adds a Promise, as it does at runtime', () => {
+		const fn = capsule(
+			(n: number) => n * 2,
+			on(NotFound, async () => 'late' as const),
+		);
+		expectTypeOf(fn).returns.toEqualTypeOf<number | Promise<'late'>>();
+		const fallback = capsule(
+			(n: number) => n,
+			otherwise(async () => 0),
+		);
+		expectTypeOf(fallback).returns.toEqualTypeOf<number | Promise<number>>();
+	});
+
 	it('throw-only handlers add nothing; void handlers add undefined', () => {
 		const translate = capsule(
 			(): number => 1,
@@ -119,6 +132,12 @@ describe('strictness: invalid setups are compile errors', () => {
 		on(NotFound, Timeout, null);
 		// @ts-expect-error empty shape
 		on(NotFound, {}, null);
+		// @ts-expect-error a missing then would return undefined for every match
+		on(NotFound);
+		// @ts-expect-error an empty cause shape
+		on({ cause: {} }, null);
+		// @ts-expect-error a predicate is not a cause matcher either
+		on({ cause: (e: unknown) => e instanceof Error }, null);
 	});
 
 	it('otherwise takes a function, must be last and unique', () => {

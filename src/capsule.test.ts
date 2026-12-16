@@ -34,6 +34,15 @@ describe('capsule — core semantics', () => {
 		).toBe('computed');
 	});
 
+	it('an async handler on a sync function returns its promise (as the types say)', async () => {
+		const result = capsule(
+			boom(new NotFound()),
+			on(NotFound, async () => 'late'),
+		)();
+		expect(result).toBeInstanceOf(Promise);
+		await expect(result).resolves.toBe('late');
+	});
+
 	it('async handler results are awaited', async () => {
 		const fn = capsule(
 			reject(new NotFound()),
@@ -113,6 +122,11 @@ describe('wrap-time validation', () => {
 		expect(() => on(null as never, 1)).toThrow(TypeError);
 		expect(() => on(invalid({}), 1)).toThrow(/at least one key/);
 		expect(() => on(invalid({ nested: { a: 1 } }), 1)).toThrow(/primitives/);
+		expect(() => Reflect.apply(on, undefined, [NotFound])).toThrow(/needs what to return/);
+		expect(() => on(invalid({ cause: {} }), 1)).toThrow(/at least one key/);
+		expect(() => on(invalid({ cause: () => true }), 1)).toThrow(/put custom checks in otherwise/);
+		expect(() => on(invalid({ cause: [] }), 1)).toThrow(TypeError);
+		expect(() => on(invalid({ cause: { nested: { a: 1 } } }), 1)).toThrow(/primitives/);
 		// An object with a `prototype` key is a shape, not a class.
 		expect(() => on(invalid({ prototype: {} }), 1)).toThrow(/primitives/);
 		expect(() => on(invalid({ code: 'A' }), invalid({ code: 'B' }), 1)).toThrow(/or both/);

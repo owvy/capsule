@@ -27,6 +27,7 @@ on([Timeout, Offline], () => cached); // several classes
 on({ code: 'ECONNRESET' }, retry); // a shape        → every key present and equal
 on({ status: 404 }, null); // HTTP: 404, [404, 409] or '5xx'
 on(ApiError, { status: 404 }, null); // a class AND a shape: only ApiError's 404
+on(TypeError, { cause: { code: 'ECONNREFUSED' } }, null); // cause: matched one level down
 
 otherwise((e) => {
   log(e);
@@ -44,6 +45,8 @@ That's the whole API.
 
 Only with plain `fetch`. **`fetch` doesn't throw on 404 or 500**: it returns a response with `ok: false`. capsule only sees thrown errors, so `throwIfNotOk` turns a bad response into a `HttpStatusError` that `on({ status })` can match. Clients like axios, ky, ofetch and got already throw errors that carry a status, so `on({ status })` works with them directly.
 
+That's half of what goes wrong with `fetch`. The other half is **no answer at all** (offline, refused, timed out), where fetch throws a `TypeError` (its message differs per runtime) or a `TimeoutError`. See the [no-answer recipe](#recipes) below.
+
 ## Install
 
 ```sh
@@ -58,7 +61,7 @@ ESM and CJS, with types for both. Node ≥ 22 or any modern runtime (Bun, Deno, 
 2. **Unmatched errors rethrow unchanged.** It's the same object, with no wrapping, so bugs never vanish.
 3. **`on` takes data, never logic:** a class, a list of classes, or a shape. Passing a predicate is a compile error and a `TypeError`. Put custom checks in `otherwise`.
 4. **Class and shape together:** `on(Class, shape, then)` matches only when both do. Use it when other errors could share the shape, for example a 404 from another client. Don't drop `then`: with two arguments, `on(ApiError, { status: 404 })` means "return the object `{ status: 404 }` for **every** `ApiError`".
-5. **Shapes:** every key must be present on the error and equal by `Object.is`. Symbol keys and inherited properties count, and values must be primitives. `status` is reserved for HTTP: it reads `status`, `statusCode` or `response.status` (fetch wrappers, axios, ky).
+5. **Shapes:** every key must be present on the error and equal by `Object.is`. Symbol keys and inherited properties count, and values must be primitives, with two reserved keys. `status` is for HTTP: it reads `status`, `statusCode` or `response.status` (fetch wrappers, axios, ky), so it matches **any** client's error with that code. `cause` takes what `on` takes (classes or a shape) and matches it against `error.cause`, at any depth: `{ cause: { cause: { code: 'X' } } }`.
 6. **`otherwise`** takes a function, must be last, and appears at most once. It **never receives `AbortError`**, so cancellation keeps propagating. To handle it, match it explicitly: `on({ name: 'AbortError' }, …)`. A `TimeoutError` (from `AbortSignal.timeout`) is a failure, not a cancellation, so it does reach `otherwise`.
 7. **Types:** the return type is `original | fallbacks`. A `void` handler adds `undefined`. `any` never leaks; it becomes `unknown`.
 8. **Invalid setup fails at wrap time**, not at call time.
@@ -94,6 +97,29 @@ export const createUser = capsule(
 );
 ```
 
+**fetch that gets no answer.** One class for offline, refused, dropped and timed out, so callers say `on(NoAnswer, …)`:
+
+```ts
+export class NoAnswer extends Error {
+  override readonly name = 'NoAnswer';
+}
+const noAnswer = (error: unknown): never => {
+  throw new NoAnswer('The request got no answer', { cause: error });
+};
+
+const send = capsule(
+  async (request: Request) => fetch(request),
+  on(TypeError, noAnswer), // fetch's network failure; the message differs per runtime
+  on({ name: 'TimeoutError' }, noAnswer), // AbortSignal.timeout ran out
+);
+
+// new Request() runs outside the capsule, so a bad URL or header stays a bug, not "no answer".
+export const fetchAnswer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+  send(new Request(input, init));
+```
+
+The [full recipe](examples/fetch-network.ts) also reads the body (`readJson`), where the connection can still drop.
+
 **Custom checks live in `otherwise`:**
 
 ```ts
@@ -114,6 +140,8 @@ export const searchProducts = capsule(
 | Errors as typed values, `andThen` chains               | `neverthrow`, `better-result` |
 | Exhaustive handling of tagged errors, an effect system | `Effect` (`catchTag`)         |
 | General pattern matching                               | `ts-pattern`                  |
+| One best-effort call you don't reuse                   | `await x.catch(() => null)`   |
+| A rollback, a cleanup, or one item of a loop           | `try` / `catch` / `finally`   |
 
 capsule is for codebases that keep plain `throw` and want **one obvious way to handle errors at each boundary**.
 

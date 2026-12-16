@@ -106,3 +106,41 @@ describe('on(Class, shape)', () => {
 		expect(capsule(boom(new NotFound()), on(NotFound, undefined))()).toBeUndefined();
 	});
 });
+
+describe('on({ cause })', () => {
+	// Node's fetch: TypeError('fetch failed') with the reason one level down.
+	const refused = () =>
+		new TypeError('fetch failed', { cause: Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }) });
+
+	it('matches a shape against error.cause', () => {
+		const h = on({ cause: { code: 'ECONNREFUSED' } }, 'offline');
+		expect(capsule(boom(refused()), h)()).toBe('offline');
+		const other = new TypeError('fetch failed', { cause: Object.assign(new Error(), { code: 'EPIPE' }) });
+		expect(thrown(() => capsule(boom(other), h)())).toBe(other);
+		const noCause = new TypeError('fetch failed');
+		expect(thrown(() => capsule(boom(noCause), h)())).toBe(noCause);
+	});
+
+	it('takes classes, nests, and still compares primitives', () => {
+		const wrapped = new Error('outer', { cause: new NotFound() });
+		expect(capsule(boom(wrapped), on({ cause: NotFound }, 'nf'))()).toBe('nf');
+		expect(capsule(boom(wrapped), on({ cause: [Timeout, NotFound] }, 'list'))()).toBe('list');
+		const notWrapped = new Error('outer', { cause: new Timeout() });
+		expect(thrown(() => capsule(boom(notWrapped), on({ cause: NotFound }, 'nf'))())).toBe(notWrapped);
+		const deep = new Error('a', { cause: new Error('b', { cause: Object.assign(new Error(), { code: 'X' }) }) });
+		expect(capsule(boom(deep), on({ cause: { cause: { code: 'X' } } }, 'deep'))()).toBe('deep');
+		expect(capsule(boom(new Error('x', { cause: 'quota' })), on({ cause: 'quota' }, 'text'))()).toBe('text');
+		const upstream = new Error('x', { cause: { statusCode: 503 } });
+		expect(capsule(boom(upstream), on({ cause: { status: '5xx' } }, 'down'))()).toBe('down');
+	});
+
+	it('works after a class, and a throwing cause getter is no match', () => {
+		expect(capsule(boom(refused()), on(TypeError, { cause: { code: 'ECONNREFUSED' } }, 'offline'))()).toBe('offline');
+		const getter = Object.defineProperty(new Error('x'), 'cause', {
+			get() {
+				throw new Error('getter boom');
+			},
+		});
+		expect(thrown(() => capsule(boom(getter), on({ cause: { code: 'X' } }, 1))())).toBe(getter);
+	});
+});

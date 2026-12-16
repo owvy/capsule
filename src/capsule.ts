@@ -11,11 +11,14 @@ type IsAny<T> = 0 extends 1 & T ? true : false;
 type Settle<R> =
 	// eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- detecting void handlers is the point
 	IsAny<R> extends true ? unknown : R extends void ? undefined : R;
-/** Per return-type member: promises resolve to `value | fallbacks`, everything else gets `| fallbacks`. */
-type Dist<T, S> = T extends PromiseLike<infer V> ? Promise<Awaited<V> | S> : T | S;
+/**
+ * Per return-type member: a promise resolves to `value | fallbacks` (an async handler's promise is
+ * flattened into it); a sync value gets `| fallbacks` as the handlers return them, so an async
+ * handler on a sync function adds a `Promise`, which is what it returns at runtime.
+ */
+type Dist<T, R> = T extends PromiseLike<infer V> ? Promise<Awaited<V> | Settle<Awaited<R>>> : T | Settle<R>;
 /** Result of a capsuled call. `any` → `unknown`; `never` (always throws) → just the fallbacks. */
-export type Result<T, R> =
-	IsAny<T> extends true ? unknown : [T] extends [never] ? Settle<R> : Dist<T, Settle<Awaited<R>>>;
+export type Result<T, R> = IsAny<T> extends true ? unknown : [T] extends [never] ? Settle<R> : Dist<T, R>;
 type Out<H> = H extends { readonly run: (error: never, ctx: never) => infer R } ? R : never;
 type Capsuled<F extends Fn, R> = (this: ThisParameterType<F>, ...args: Parameters<F>) => R;
 type Any<R, A extends readonly unknown[]> = Handler<R, A> | Fallback<R, A>;

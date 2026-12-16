@@ -4,19 +4,46 @@ import { getStatus, type StatusPattern, toStatusMatcher } from './status.js';
 type Class<I = unknown> = abstract new (...args: never) => I;
 type Primitive = string | number | bigint | boolean | symbol | null | undefined;
 
-/** A shape: every key must be present on the error and equal (`Object.is`). `status` is HTTP-aware. */
+type Classes = Class | readonly [Class, ...Class[]];
+/** A nested shape for `cause`. Checked fully at wrap time; typed loosely so it can nest. */
+interface CauseShape {
+	readonly [key: PropertyKey]: Primitive | readonly number[] | Classes | CauseShape;
+}
+
+/**
+ * A shape: every key must be present on the error and equal (`Object.is`). `status` is HTTP-aware.
+ * `cause` also takes what `on()` takes (classes or a shape), matched against `error.cause`.
+ */
 type ShapeOf<S> = {
-	readonly [K in keyof S]: K extends 'status' ? StatusPattern : Primitive;
+	readonly [K in keyof S]: K extends 'status'
+		? StatusPattern
+		: K extends 'cause'
+			? Primitive | Classes | CauseShape
+			: Primitive;
 };
-/** Rejects functions (use a class or a shape) and empty shapes at compile time. */
+/** Rejects functions (use a class or a shape) and empty shapes, an empty `cause` shape included. */
 type ValidShape<S> = S extends object
 	? S extends ((...args: never) => unknown) | readonly unknown[]
 		? never
 		: [keyof S] extends [never]
 			? never
-			: unknown
+			: 'cause' extends keyof S
+				? S['cause'] extends Primitive | Classes
+					? unknown
+					: [keyof S['cause']] extends [never]
+						? never
+						: unknown
+				: unknown
 	: never;
-type Matched<S> = { readonly [K in Exclude<keyof S, 'status'>]: S[K] };
+/** What a matched `cause` is known to be: the class instance, or the nested shape, at every depth. */
+type MatchedCause<C> = C extends Class
+	? InstanceType<C>
+	: C extends readonly Class[]
+		? InstanceType<C[number]>
+		: C extends object
+			? Matched<C>
+			: C;
+type Matched<S> = { readonly [K in Exclude<keyof S, 'status'>]: K extends 'cause' ? MatchedCause<S[K]> : S[K] };
 type StatusCtx<S> = 'status' extends keyof S ? { readonly status: number } : unknown;
 
 /** What to return when a handler matches: a value, or a function computing it. */
@@ -72,6 +99,10 @@ export function on<
 	then: Then<InstanceType<L[number]> & Matched<S>, R, Ctx<A> & StatusCtx<S>>,
 ): Handler<R, A>;
 export function on(match: unknown, ...rest: readonly unknown[]): Handler {
+	if (rest.length === 0) {
+		// on(NotFound) would quietly return undefined for every NotFound.
+		fail('on() needs what to return: on(match, then)');
+	}
 	const then = rest.at(-1);
 	const shapes = rest.slice(0, -1);
 	if (shapes.length > (isClasses(match) ? 1 : 0) || shapes.some(isClasses)) {
@@ -116,6 +147,11 @@ function toTest(match: unknown): { test: (error: unknown) => boolean; httpStatus
 				// Stryker disable next-line ConditionalExpression: no status pattern matches undefined; the check is for the types
 				return code !== undefined && matches(code);
 			};
+		}
+		if (key === 'cause' && isObjectLike(expected)) {
+			// What on() takes, one level down: classes or a shape, checked here at wrap time.
+			const inner = toTest(expected).test;
+			return (error) => inner(error['cause']);
 		}
 		if (isObjectLike(expected)) {
 			fail(`on() shape values must be primitives (key: ${String(key)})`);

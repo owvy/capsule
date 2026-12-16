@@ -1,6 +1,8 @@
 // Recipe: a typed fetch client with HTTP fallbacks.
 import { capsule, on, throwIfNotOk } from '@owvy/capsule';
 
+import { fetchAnswer, NoAnswer } from './fetch-network.js';
+
 interface Product {
 	id: string;
 	name: string;
@@ -23,7 +25,7 @@ declare function parseProduct(body: unknown): Product;
 export const getProduct = capsule(
 	async (id: string, signal?: AbortSignal): Promise<Product> => {
 		const url = `https://api.example.com/products/${id}`;
-		const response = throwIfNotOk(await fetch(url, { signal: signal ?? null }));
+		const response = throwIfNotOk(await fetchAnswer(url, { signal: signal ?? null }));
 		return parseProduct(await response.json());
 	},
 	on({ status: 404 }, null),
@@ -34,8 +36,8 @@ export const getProduct = capsule(
 		}
 		return cached;
 	}),
-	// fetch() network failures are a TypeError('fetch failed') in Node/undici.
-	on({ name: 'TypeError', message: 'fetch failed' }, (e) => {
+	// No answer at all (offline, refused, timed out). Not on(TypeError): parseProduct could throw one too.
+	on(NoAnswer, (e) => {
 		throw new UpstreamUnavailable(0, { cause: e });
 	}),
 );

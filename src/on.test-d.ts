@@ -42,6 +42,25 @@ describe('error typing per matcher', () => {
 		expectTypeOf(lookup).returns.toEqualTypeOf<Promise<number | null>>();
 	});
 
+	it('cause → the class instance, or the nested shape', () => {
+		on({ cause: NotFound }, (e) => expectTypeOf(e.cause).toEqualTypeOf<NotFound>());
+		on({ cause: [NotFound, Timeout] }, (e) => expectTypeOf(e.cause).toEqualTypeOf<NotFound | Timeout>());
+		on({ cause: { code: 'ECONNREFUSED' } }, (e) => expectTypeOf(e.cause.code).toEqualTypeOf<'ECONNREFUSED'>());
+		on(TypeError, { cause: { code: 'ECONNREFUSED' } }, (e) => {
+			expectTypeOf(e).toExtend<TypeError>();
+			expectTypeOf(e.cause.code).toEqualTypeOf<'ECONNREFUSED'>();
+		});
+		on({ cause: 'quota' }, (e) => expectTypeOf(e.cause).toEqualTypeOf<'quota'>());
+	});
+
+	it('a nested cause is typed at every depth; status stays out of the error type', () => {
+		on({ cause: { cause: NotFound } }, (e) => expectTypeOf(e.cause.cause).toEqualTypeOf<NotFound>());
+		on({ cause: { cause: { code: 'X', status: '5xx' } } }, (e) => {
+			expectTypeOf(e.cause.cause.code).toEqualTypeOf<'X'>();
+			expectTypeOf(e.cause.cause).not.toHaveProperty('status');
+		});
+	});
+
 	it('otherwise → unknown', () => {
 		otherwise((e) => expectTypeOf(e).toEqualTypeOf<unknown>());
 	});

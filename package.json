@@ -68,7 +68,7 @@
       "name": "capsule",
       "path": "dist/index.js",
       "import": "{ capsule, on, otherwise, throwIfNotOk, HttpStatusError }",
-      "limit": "1.2 kB"
+      "limit": "1.3 kB"
     }
   ],
   "publishConfig": {
