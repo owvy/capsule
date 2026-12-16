@@ -90,5 +90,10 @@
     "typescript": "~6.0",
     "vitest": "^5.1.2"
   },
-  "prettier": "@owvy/config/prettier"
+  "prettier": "@owvy/config/prettier",
+  "overrides": {
+    "deepmerge-ts": "^8.0.2",
+    "minimatch": "^11.0.12",
+    "qs": "^6.16.1"
+  }
 }
