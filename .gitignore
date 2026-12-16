@@ -2,3 +2,5 @@ node_modules
 coverage
 dist
 *.tgz
+.stryker-tmp/
+reports/
