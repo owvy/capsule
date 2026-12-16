@@ -6,6 +6,7 @@ The whole API: `import { capsule, on, otherwise, throwIfNotOk } from '@owvy/caps
 
 - `on(Class | [Class, ...], then)`: instanceof match
 - `on({ key: primitive, ... }, then)`: every key present and equal; `status` is HTTP-aware (`404`, `[404, 409]`, `'5xx'`; reads status/statusCode/response.status; code in `ctx.status`)
+- `on(Class | [Class, ...], { key: primitive, ... }, then)`: the class AND the shape must match (for example `on(ApiError, { status: 404 }, null)`)
 - `then` = a value to return, or `(error, ctx) => value` (throw inside to translate; `ctx.args` = typed call args)
 - `otherwise((error, ctx) => …)`: last, function only; custom checks go here; never receives AbortError/TimeoutError
 - `throwIfNotOk(response)`: makes fetch throw `HttpStatusError` on 4xx/5xx

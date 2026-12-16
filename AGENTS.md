@@ -21,7 +21,7 @@ This file has two audiences. **Contributing** is for agents working on this repo
 7. Return types: `any` never leaks (it becomes `unknown`), `void` handlers contribute `undefined`, and `never` functions return only their fallbacks.
 8. **There is no `any` in `src/` or in the published `.d.ts`.** Use `unknown` and `never` instead.
 9. **Zero runtime dependencies.** Size budget: ≤ 1.2 kB (brotli).
-10. **The public API stays at four exports plus one class:** `capsule`, `on`, `otherwise`, `throwIfNotOk`, `HttpStatusError`. `on` only accepts data (a class, a list of classes, or a shape), never predicates.
+10. **The public API stays at four exports plus one class:** `capsule`, `on`, `otherwise`, `throwIfNotOk`, `HttpStatusError`. `on` only accepts data (a class, a list of classes, a shape, or classes followed by a shape), never predicates.
 11. No global state, no logging, no side effects on import.
 
 ### Rules for changes
@@ -40,6 +40,7 @@ Rules for agents introducing `@owvy/capsule` into a codebase. There is **one way
 3. **How to match**, in this order of preference:
    - an error class: `on(NotFoundError, null)`
    - HTTP: `on({ status: 404 }, null)`, `on({ status: '5xx' }, …)`
+   - a class narrowed by a shape, when other errors could share the shape: `on(ApiError, { status: 404 }, null)`
    - a code or name: `on({ code: 'ECONNRESET' }, …)`
    - anything needing logic: inside `otherwise((e) => { if (…) return x; throw e; })`
 4. **Fallback values are written directly:** `on(NotFoundError, null)`, not `on(NotFoundError, () => null)`. Use a function only when you need the error, the args or logic.

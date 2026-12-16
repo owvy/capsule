@@ -188,8 +188,35 @@ export function on<const S extends ShapeOf<S>, R, A extends readonly unknown[] =
 	match: S & ValidShape<S>,
 	then: Then<Matched<S>, R, Ctx<A> & StatusCtx<S>>,
 ): Handler<R, A>;
-export function on(match: unknown, then: unknown): Handler {
-	const { test, httpStatus } = toTest(match);
+/**
+ * Handle errors that are an instance of a class (or any of several classes) **and** have these
+ * properties: both must hold. Same shape rules as above, `status` included.
+ *
+ * @example on(HostError, { status: 404 }, null) // a HostError with status 404, not any 404
+ */
+export function on<C extends Class, const S extends ShapeOf<S>, R, A extends readonly unknown[] = readonly unknown[]>(
+	match: C,
+	shape: S & ValidShape<S>,
+	then: Then<InstanceType<C> & Matched<S>, R, Ctx<A> & StatusCtx<S>>,
+): Handler<R, A>;
+export function on<
+	const L extends readonly [Class, ...Class[]],
+	const S extends ShapeOf<S>,
+	R,
+	A extends readonly unknown[] = readonly unknown[],
+>(
+	match: L,
+	shape: S & ValidShape<S>,
+	then: Then<InstanceType<L[number]> & Matched<S>, R, Ctx<A> & StatusCtx<S>>,
+): Handler<R, A>;
+export function on(match: unknown, ...rest: unknown[]): Handler {
+	const then = rest.pop();
+	if (rest.length > (isClasses(match) ? 1 : 0) || rest.some(isClasses)) {
+		fail(MATCH_HELP);
+	}
+	const tests = [match, ...rest].map(toTest);
+	const test = (error: unknown): boolean => tests.every((t) => t.test(error));
+	const httpStatus = tests.some((t) => t.httpStatus);
 	const run = (error: never, ctx: Ctx): unknown => {
 		if (typeof then !== 'function') {
 			return then;
@@ -277,14 +304,17 @@ function safely(test: (error: unknown) => boolean, error: unknown): boolean {
 	}
 }
 
-const MATCH_HELP = 'on() takes a class, a list of classes, or a shape object; put custom checks in otherwise()';
+const MATCH_HELP = 'on() takes classes, a shape, or both; put custom checks in otherwise()';
 
 function isClass(value: unknown): value is Class {
 	return typeof value === 'function' && isObjectLike((value as { prototype?: unknown }).prototype);
 }
 
+const isClasses = (match: unknown): match is Class | readonly Class[] =>
+	isClass(match) || (Array.isArray(match) && match.length > 0 && match.every(isClass));
+
 function toTest(match: unknown): { test: (error: unknown) => boolean; httpStatus: boolean } {
-	if (isClass(match) || (Array.isArray(match) && match.length > 0 && match.every(isClass))) {
+	if (isClasses(match)) {
 		const classes: readonly Class[] = Array.isArray(match) ? match : [match];
 		return { test: (error) => classes.some((c) => error instanceof c), httpStatus: false };
 	}

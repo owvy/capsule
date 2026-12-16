@@ -158,6 +158,39 @@ describe('on(shape)', () => {
 	});
 });
 
+describe('on(Class, shape)', () => {
+	class HostError extends Error {
+		readonly status: number;
+		constructor(status: number) {
+			super('host');
+			this.status = status;
+		}
+	}
+
+	it('needs the class and the shape to match', () => {
+		const h = on(HostError, { status: 404 }, 'gone');
+		expect(capsule(boom(new HostError(404)), h)()).toBe('gone');
+		const other404 = Object.assign(new Error('x'), { status: 404 });
+		expect(thrown(() => capsule(boom(other404), h)())).toBe(other404);
+		const refused = new HostError(409);
+		expect(thrown(() => capsule(boom(refused), h)())).toBe(refused);
+	});
+
+	it('takes a list of classes, a plain shape, and passes ctx.status for status shapes', () => {
+		const coded = Object.assign(new Timeout(), { code: 'A' });
+		expect(capsule(boom(coded), on([NotFound, Timeout], { code: 'A' }, 'hit'))()).toBe('hit');
+		const fn = capsule(
+			boom(new HostError(503)),
+			on(HostError, { status: '5xx' }, (_e, { status }) => status),
+		);
+		expect(fn()).toBe(503);
+	});
+
+	it('an explicit undefined fallback is still the two-argument form', () => {
+		expect(capsule(boom(new NotFound()), on(NotFound, undefined))()).toBeUndefined();
+	});
+});
+
 describe('on({ status })', () => {
 	const statusOf = (error: unknown, status: unknown): unknown =>
 		capsule(
@@ -286,6 +319,10 @@ describe('wrap-time validation', () => {
 		expect(() => on(null as never, 1)).toThrow(TypeError);
 		expect(() => on(invalid({}), 1)).toThrow(/at least one key/);
 		expect(() => on(invalid({ nested: { a: 1 } }), 1)).toThrow(/primitives/);
+		expect(() => on(invalid({ code: 'A' }), invalid({ code: 'B' }), 1)).toThrow(/or both/);
+		expect(() => on(NotFound, invalid(Timeout), 1)).toThrow(/or both/);
+		expect(() => on(NotFound, invalid({}), 1)).toThrow(/at least one key/);
+		expect(() => Reflect.apply(on, undefined, [NotFound, { code: 'A' }, 1, 2])).toThrow(/or both/);
 		for (const bad of [42, 600, [], [404, 'x'], '6xx', '4XX', 'failed', null]) {
 			expect(() => on(invalid({ status: bad }), null)).toThrow(/invalid status/);
 		}
