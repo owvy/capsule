@@ -262,7 +262,7 @@ describe('otherwise() and timeouts', () => {
 	it('receives the TimeoutError of a real AbortSignal.timeout', async () => {
 		const signal = AbortSignal.timeout(1);
 		await new Promise((resolve) => {
-			setTimeout(resolve, 20);
+			signal.addEventListener('abort', resolve, { once: true });
 		});
 		const fn = capsule(
 			reject(signal.reason as Error),
