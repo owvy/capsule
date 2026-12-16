@@ -78,6 +78,8 @@ That's the whole API.
 
 Only with plain `fetch`. **`fetch` doesn't throw on 404 or 500**: it returns a response with `ok: false`. capsule only sees thrown errors, so `throwIfNotOk` turns a bad response into a `HttpStatusError` that `on({ status })` can match. Clients like axios, ky, ofetch and got already throw errors that carry a status, so `on({ status })` works with them directly.
 
+The error keeps the response as `e.response`, with its body unread, so a handler can still read it (`await e.response.json()`). In Node, a large unread body, such as an HTML error page, keeps its connection busy until garbage collection, so each such error opens a new connection. If your API sends big error pages, read or cancel the body in the handler.
+
 That's half of what goes wrong with `fetch`. The other half is **no answer at all** (offline, refused, timed out), where fetch throws a `TypeError` (its message differs per runtime) or a `TimeoutError`. See the [no-answer recipe](#recipes) below.
 
 ## Install
