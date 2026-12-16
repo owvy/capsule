@@ -239,15 +239,36 @@ describe('otherwise()', () => {
 		expect(fn()).toBe('quota');
 	});
 
-	it('never receives AbortError or TimeoutError; explicit on() can', async () => {
+	it('never receives AbortError; explicit on() can', async () => {
 		const fallback = vi.fn();
 		const abort = AbortSignal.abort().reason as Error;
-		const timeout = new DOMException('t', 'TimeoutError');
 		await expect(capsule(reject(abort), otherwise(fallback))()).rejects.toBe(abort);
-		await expect(capsule(reject(timeout), otherwise(fallback))()).rejects.toBe(timeout);
 		expect(fallback).not.toHaveBeenCalled();
 		const cancellable = capsule(reject(abort), on({ name: 'AbortError' }, 'cancelled'), otherwise(fallback));
 		await expect(cancellable()).resolves.toBe('cancelled');
+	});
+});
+
+describe('otherwise() and timeouts', () => {
+	it('receives a TimeoutError: a time limit running out is a failure', async () => {
+		const timeout = new DOMException('t', 'TimeoutError');
+		const fn = capsule(
+			reject(timeout),
+			otherwise((e) => (e === timeout ? 'timed out' : 'other')),
+		);
+		await expect(fn()).resolves.toBe('timed out');
+	});
+
+	it('receives the TimeoutError of a real AbortSignal.timeout', async () => {
+		const signal = AbortSignal.timeout(1);
+		await new Promise((resolve) => {
+			setTimeout(resolve, 20);
+		});
+		const fn = capsule(
+			reject(signal.reason as Error),
+			otherwise((e: unknown) => (e as Error).name),
+		);
+		await expect(fn()).resolves.toBe('TimeoutError');
 	});
 });
 
