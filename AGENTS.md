@@ -14,7 +14,7 @@ This file has two audiences. **Contributing** is for agents working on this repo
 
 1. **Unmatched errors rethrow unchanged.** The error is the same object, with no wrapping.
 2. First match wins, and exactly one handler runs. A handler's return value is the result.
-3. `otherwise` is last and appears at most once, and it never receives `AbortError` or `TimeoutError`.
+3. `otherwise` is last and appears at most once, and it never receives `AbortError`. A `TimeoutError` is a failure and does reach it.
 4. A matcher that throws counts as "no match" and never replaces the original error.
 5. Sync vs async follows what `fn` returns at runtime: a returned thenable means a `Promise`, anything else means sync. A synchronous throw is handled synchronously.
 6. Invalid setup throws `TypeError` at wrap time.
@@ -49,7 +49,7 @@ Rules for agents introducing `@owvy/capsule` into a codebase. There is **one way
 7. **Fallbacks are part of the contract.** The inferred return type includes them, for example `Promise<User | null>`. Update callers, and don't cast the fallback away.
 8. **Pass `async` functions.** If the function you wrap is not `async` but returns a promise, wrap it as `capsule(async (...a) => f(...a), …)`. Don't wrap lazy query builders; wrap the function that awaits them. With plain `fetch`, always call `throwIfNotOk(await fetch(url))`; axios, ky, ofetch and got already throw errors with a status.
 9. **Keep matchers narrow.** `on(Error)` or `on(TypeError)` also catches programming bugs. Match on a specific class, status or code.
-10. **Respect cancellation.** `otherwise` already skips `AbortError` and `TimeoutError`, so match them explicitly only if you mean it.
+10. **Respect cancellation.** `otherwise` already skips `AbortError`, so match it explicitly only if you mean it. A `TimeoutError` (for example from `AbortSignal.timeout`) is a failure, so `otherwise` handles it like any other.
 11. **Don't mix paradigms.** If the codebase uses `neverthrow`, `better-result` or `Effect`, don't introduce capsule.
 
 ### Migration recipe: try/catch → capsule

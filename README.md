@@ -59,7 +59,7 @@ ESM and CJS, with types for both. Node ≥ 22 or any modern runtime (Bun, Deno, 
 3. **`on` takes data, never logic:** a class, a list of classes, or a shape. Passing a predicate is a compile error and a `TypeError`. Put custom checks in `otherwise`.
 4. **Class and shape together:** `on(Class, shape, then)` matches only when both do. Use it when other errors could share the shape, for example a 404 from another client. Don't drop `then`: with two arguments, `on(ApiError, { status: 404 })` means "return the object `{ status: 404 }` for **every** `ApiError`".
 5. **Shapes:** every key must be present on the error and equal by `Object.is`. Symbol keys and inherited properties count, and values must be primitives. `status` is reserved for HTTP: it reads `status`, `statusCode` or `response.status` (fetch wrappers, axios, ky).
-6. **`otherwise`** takes a function, must be last, and appears at most once. It **never receives `AbortError` or `TimeoutError`**, so cancellation keeps propagating. To handle them, match them explicitly: `on({ name: 'AbortError' }, …)`.
+6. **`otherwise`** takes a function, must be last, and appears at most once. It **never receives `AbortError`**, so cancellation keeps propagating. To handle it, match it explicitly: `on({ name: 'AbortError' }, …)`. A `TimeoutError` (from `AbortSignal.timeout`) is a failure, not a cancellation, so it does reach `otherwise`.
 7. **Types:** the return type is `original | fallbacks`. A `void` handler adds `undefined`. `any` never leaks; it becomes `unknown`.
 8. **Invalid setup fails at wrap time**, not at call time.
 9. **Sync or async is decided by what `fn` returns.** Two caveats:

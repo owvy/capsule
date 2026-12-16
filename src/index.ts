@@ -232,8 +232,8 @@ export function on(match: unknown, ...rest: unknown[]): Handler {
 
 /**
  * Catch-all for anything not matched by earlier handlers. Must be last, and takes a function.
- * Put custom checks here: return a value, or rethrow. Never receives `AbortError` or
- * `TimeoutError`, so cancellation keeps propagating.
+ * Put custom checks here: return a value, or rethrow. Never receives `AbortError`, so
+ * cancellation keeps propagating. A `TimeoutError` (a time limit ran out) is a failure and does arrive.
  *
  * @example otherwise((e) => { logger.error(e); throw e; })
  */
@@ -286,13 +286,9 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 	return isObjectLike(value) && typeof value['then'] === 'function';
 }
 
-/** Cancellation signals that `otherwise` must never swallow. */
+/** Cancellation that `otherwise` must never swallow. A `TimeoutError` is a failure, not a cancellation. */
 function isCancellation(error: unknown): boolean {
-	if (!isObjectLike(error)) {
-		return false;
-	}
-	const name = error['name'];
-	return name === 'AbortError' || name === 'TimeoutError';
+	return isObjectLike(error) && error['name'] === 'AbortError';
 }
 
 /** A matcher that throws (getter, Proxy) counts as "no match". */
