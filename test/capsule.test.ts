@@ -65,6 +65,15 @@ describe('capsule — core semantics', () => {
 		await expect(fn()).resolves.toBe('cached');
 	});
 
+	it('an async handler on a sync function returns its promise (as the types say)', async () => {
+		const result = capsule(
+			boom(new NotFound()),
+			on(NotFound, async () => 'late'),
+		)();
+		expect(result).toBeInstanceOf(Promise);
+		await expect(result).resolves.toBe('late');
+	});
+
 	it('throwing in a handler translates the error and stops matching', async () => {
 		const later = vi.fn();
 		const translated = new Error('translated');
@@ -188,6 +197,42 @@ describe('on(Class, shape)', () => {
 
 	it('an explicit undefined fallback is still the two-argument form', () => {
 		expect(capsule(boom(new NotFound()), on(NotFound, undefined))()).toBeUndefined();
+	});
+});
+
+describe('on({ cause })', () => {
+	// Node's fetch: TypeError('fetch failed') with the reason one level down.
+	const refused = () =>
+		new TypeError('fetch failed', { cause: Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }) });
+
+	it('matches a shape against error.cause', () => {
+		const h = on({ cause: { code: 'ECONNREFUSED' } }, 'offline');
+		expect(capsule(boom(refused()), h)()).toBe('offline');
+		const other = new TypeError('fetch failed', { cause: Object.assign(new Error(), { code: 'EPIPE' }) });
+		expect(thrown(() => capsule(boom(other), h)())).toBe(other);
+		const noCause = new TypeError('fetch failed');
+		expect(thrown(() => capsule(boom(noCause), h)())).toBe(noCause);
+	});
+
+	it('takes classes, nests, and still compares primitives', () => {
+		const wrapped = new Error('outer', { cause: new NotFound() });
+		expect(capsule(boom(wrapped), on({ cause: NotFound }, 'nf'))()).toBe('nf');
+		expect(capsule(boom(wrapped), on({ cause: [Timeout, NotFound] }, 'list'))()).toBe('list');
+		const deep = new Error('a', { cause: new Error('b', { cause: Object.assign(new Error(), { code: 'X' }) }) });
+		expect(capsule(boom(deep), on({ cause: { cause: { code: 'X' } } }, 'deep'))()).toBe('deep');
+		expect(capsule(boom(new Error('x', { cause: 'quota' })), on({ cause: 'quota' }, 'text'))()).toBe('text');
+		const upstream = new Error('x', { cause: { statusCode: 503 } });
+		expect(capsule(boom(upstream), on({ cause: { status: '5xx' } }, 'down'))()).toBe('down');
+	});
+
+	it('works after a class, and a throwing cause getter is no match', () => {
+		expect(capsule(boom(refused()), on(TypeError, { cause: { code: 'ECONNREFUSED' } }, 'offline'))()).toBe('offline');
+		const getter = Object.defineProperty(new Error('x'), 'cause', {
+			get() {
+				throw new Error('getter boom');
+			},
+		});
+		expect(thrown(() => capsule(boom(getter), on({ cause: { code: 'X' } }, 1))())).toBe(getter);
 	});
 });
 
@@ -340,6 +385,11 @@ describe('wrap-time validation', () => {
 		expect(() => on(null as never, 1)).toThrow(TypeError);
 		expect(() => on(invalid({}), 1)).toThrow(/at least one key/);
 		expect(() => on(invalid({ nested: { a: 1 } }), 1)).toThrow(/primitives/);
+		expect(() => Reflect.apply(on, undefined, [NotFound])).toThrow(/needs what to return/);
+		expect(() => on(invalid({ cause: {} }), 1)).toThrow(/at least one key/);
+		expect(() => on(invalid({ cause: () => true }), 1)).toThrow(/put custom checks in otherwise/);
+		expect(() => on(invalid({ cause: [] }), 1)).toThrow(TypeError);
+		expect(() => on(invalid({ cause: { nested: { a: 1 } } }), 1)).toThrow(/primitives/);
 		expect(() => on(invalid({ code: 'A' }), invalid({ code: 'B' }), 1)).toThrow(/or both/);
 		expect(() => on(NotFound, invalid(Timeout), 1)).toThrow(/or both/);
 		expect(() => on(NotFound, invalid({}), 1)).toThrow(/at least one key/);

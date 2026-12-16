@@ -11,11 +11,14 @@ type IsAny<T> = 0 extends 1 & T ? true : false;
 type Settle<R> =
 	// eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- detecting void handlers is the point
 	IsAny<R> extends true ? unknown : R extends void ? undefined : R;
-/** Per return-type member: promises resolve to `value | fallbacks`, everything else gets `| fallbacks`. */
-type Dist<T, S> = T extends PromiseLike<infer V> ? Promise<Awaited<V> | S> : T | S;
+/**
+ * Per return-type member: a promise resolves to `value | fallbacks` (an async handler's promise is
+ * flattened into it); a sync value gets `| fallbacks` as the handlers return them, so an async
+ * handler on a sync function adds a `Promise`, which is what it returns at runtime.
+ */
+type Dist<T, R> = T extends PromiseLike<infer V> ? Promise<Awaited<V> | Settle<Awaited<R>>> : T | Settle<R>;
 /** Result of a capsuled call. `any` → `unknown`; `never` (always throws) → just the fallbacks. */
-export type Result<T, R> =
-	IsAny<T> extends true ? unknown : [T] extends [never] ? Settle<R> : Dist<T, Settle<Awaited<R>>>;
+export type Result<T, R> = IsAny<T> extends true ? unknown : [T] extends [never] ? Settle<R> : Dist<T, R>;
 type Out<H> = H extends { readonly run: (error: never, ctx: never) => infer R } ? R : never;
 type Capsuled<F extends Fn, R> = (this: ThisParameterType<F>, ...args: Parameters<F>) => R;
 type Any<R, A extends readonly unknown[]> = Handler<R, A> | Fallback<R, A>;
@@ -142,19 +145,46 @@ type Primitive = string | number | bigint | boolean | symbol | null | undefined;
 /** HTTP status for the reserved `status` key: a code, a list of codes, or a class like `'5xx'`. */
 export type StatusPattern = number | readonly number[] | `${1 | 2 | 3 | 4 | 5}xx`;
 
-/** A shape: every key must be present on the error and equal (`Object.is`). `status` is HTTP-aware. */
+type Classes = Class | readonly [Class, ...Class[]];
+/** A nested shape for `cause`. Checked fully at wrap time; typed loosely so it can nest. */
+interface CauseShape {
+	readonly [key: PropertyKey]: Primitive | readonly number[] | Classes | CauseShape;
+}
+
+/**
+ * A shape: every key must be present on the error and equal (`Object.is`). `status` is HTTP-aware.
+ * `cause` also takes what `on()` takes (classes or a shape), matched against `error.cause`.
+ */
 type ShapeOf<S> = {
-	readonly [K in keyof S]: K extends 'status' ? StatusPattern : Primitive;
+	readonly [K in keyof S]: K extends 'status'
+		? StatusPattern
+		: K extends 'cause'
+			? Primitive | Classes | CauseShape
+			: Primitive;
 };
-/** Rejects functions (use a class or a shape) and empty shapes at compile time. */
+/** Rejects functions (use a class or a shape) and empty shapes, a nested `cause` shape included. */
 type ValidShape<S> = S extends object
 	? S extends ((...args: never) => unknown) | readonly unknown[]
 		? never
 		: [keyof S] extends [never]
 			? never
-			: unknown
+			: 'cause' extends keyof S
+				? S['cause'] extends Primitive | Classes
+					? unknown
+					: [keyof S['cause']] extends [never]
+						? never
+						: unknown
+				: unknown
 	: never;
-type Matched<S> = { readonly [K in Exclude<keyof S, 'status'>]: S[K] };
+/** What a matched `cause` is known to be: the class instance, or the nested shape (one level typed). */
+type MatchedCause<C> = C extends Class
+	? InstanceType<C>
+	: C extends readonly Class[]
+		? InstanceType<C[number]>
+		: C extends object
+			? { readonly [K in Exclude<keyof C, 'status'>]: C[K] }
+			: C;
+type Matched<S> = { readonly [K in Exclude<keyof S, 'status'>]: K extends 'cause' ? MatchedCause<S[K]> : S[K] };
 type StatusCtx<S> = 'status' extends keyof S ? { readonly status: number } : unknown;
 
 /** What to return when a handler matches: a value, or a function computing it. */
@@ -210,6 +240,10 @@ export function on<
 	then: Then<InstanceType<L[number]> & Matched<S>, R, Ctx<A> & StatusCtx<S>>,
 ): Handler<R, A>;
 export function on(match: unknown, ...rest: unknown[]): Handler {
+	if (rest.length === 0) {
+		// on(NotFound) would quietly return undefined for every NotFound.
+		fail('on() needs what to return: on(match, then)');
+	}
 	const then = rest.pop();
 	if (rest.length > (isClasses(match) ? 1 : 0) || rest.some(isClasses)) {
 		fail(MATCH_HELP);
@@ -329,6 +363,11 @@ function toTest(match: unknown): { test: (error: unknown) => boolean; httpStatus
 				const code = getStatus(error);
 				return code !== undefined && matches(code);
 			};
+		}
+		if (key === 'cause' && isObjectLike(expected)) {
+			// What on() takes, one level down: classes or a shape, checked here at wrap time.
+			const inner = toTest(expected).test;
+			return (error) => inner(error['cause']);
 		}
 		if (isObjectLike(expected)) {
 			fail(`on() shape values must be primitives (key: ${String(key)})`);
