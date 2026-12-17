@@ -107,6 +107,18 @@ describe('what a handler returns', () => {
 		}>();
 	});
 
+	it('accepts any value: a generic T, or a handler that returns unknown', () => {
+		// A handler factory: an unconstrained T must still fit (it widens 'none' to string, as T does).
+		const orDefault = <T>(value: T) => on(NotFound, value);
+		expectTypeOf(capsule((n: number) => n, orDefault('none'))).returns.toEqualTypeOf<number | string>();
+		expectTypeOf(
+			capsule(
+				(n: number) => n,
+				on(NotFound, (): unknown => 1),
+			),
+		).returns.toEqualTypeOf<unknown>();
+	});
+
 	it('a void handler still adds undefined', () => {
 		expectTypeOf(
 			capsule(

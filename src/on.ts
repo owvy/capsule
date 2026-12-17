@@ -12,11 +12,13 @@ interface CauseShape {
 /** What `cause` takes: what on() takes, one level down. */
 type CauseMatch = Classes | CauseShape | readonly [Class | CauseShape, ...(Class | CauseShape)[]];
 /**
- * What a handler may return. Listing the primitives keeps a literal (`'offline'`, `404`, `false`)
- * as written, without `as const`; objects and arrays are inferred as usual (not readonly).
+ * What a handler may return: anything, since `{} | null | undefined` is `unknown` (a generic `T` or an
+ * `unknown` result still fits). Because the constraint names primitive types (`null`, `undefined`),
+ * TypeScript keeps a literal (`'offline'`, `404`, `false`) as written, without `as const`; objects
+ * and arrays are inferred as usual (not readonly).
  */
-// eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- a handler that returns nothing is fine
-type Value = Primitive | object | void;
+// eslint-disable-next-line @typescript-eslint/no-invalid-void-type, @typescript-eslint/no-generated-empty-object-type -- `{}` here is on purpose (see above); a handler that returns nothing is fine
+type Value = NonNullable<unknown> | null | undefined | void;
 
 /**
  * A shape: every key must be present on the error and equal (`Object.is`). `status` is HTTP-aware.
