@@ -1,6 +1,6 @@
 {
   "name": "@owvy/capsule",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "One tiny wrapper for error handling in TypeScript: capsule(fn, on(NotFound, null), on({ status: 404 }, null)). Unmatched errors rethrow, fallbacks are typed. Zero deps.",
   "keywords": [
     "error-handling",
