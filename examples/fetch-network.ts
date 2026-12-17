@@ -19,8 +19,7 @@ const noAnswer = (error: unknown): never => {
  */
 const send = capsule(
 	async (request: Request) => fetch(request),
-	on(TypeError, noAnswer),
-	on({ name: 'TimeoutError' }, noAnswer), // AbortSignal.timeout ran out
+	on([TypeError, { name: 'TimeoutError' }], noAnswer), // or AbortSignal.timeout ran out
 );
 
 /**
@@ -37,8 +36,7 @@ export const fetchAnswer = async (input: RequestInfo | URL, init?: RequestInit):
  */
 export const readJson = capsule(
 	async (response: Response): Promise<unknown> => response.json(),
-	on(TypeError, noAnswer),
-	on({ name: 'TimeoutError' }, noAnswer),
+	on([TypeError, { name: 'TimeoutError' }], noAnswer),
 );
 
 interface Status {

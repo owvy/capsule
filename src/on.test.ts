@@ -74,6 +74,33 @@ describe('on(shape)', () => {
 	});
 });
 
+describe('on([...]) with classes and shapes mixed', () => {
+	const noAnswer = on([TypeError, { name: 'TimeoutError' }, { name: 'AbortError' }], 'no answer');
+
+	it('matches any item of the list', () => {
+		expect(capsule(boom(new TypeError('fetch failed')), noAnswer)()).toBe('no answer');
+		expect(capsule(boom(new DOMException('slow', 'TimeoutError')), noAnswer)()).toBe('no answer');
+		expect(capsule(boom(new DOMException('stop', 'AbortError')), noAnswer)()).toBe('no answer');
+		const other = new RangeError('bug');
+		expect(thrown(() => capsule(boom(other), noAnswer)())).toBe(other);
+	});
+
+	it('passes only ctx.args, even with a status shape in the list', () => {
+		const h = on([NotFound, { status: 404 }], (_e, ctx) => ctx);
+		expect(capsule(boom(Object.assign(new Error(), { status: 404 })), h)()).toStrictEqual({ args: [] });
+	});
+
+	it('works in cause too', () => {
+		const h = on({ cause: [NotFound, { code: 'ECONNREFUSED' }] }, 'hit');
+		expect(capsule(boom(new Error('x', { cause: new NotFound() })), h)()).toBe('hit');
+		expect(capsule(boom(new Error('x', { cause: Object.assign(new Error(), { code: 'ECONNREFUSED' }) })), h)()).toBe(
+			'hit',
+		);
+		const miss = new Error('x', { cause: new Timeout() });
+		expect(thrown(() => capsule(boom(miss), h)())).toBe(miss);
+	});
+});
+
 describe('on(Class, shape)', () => {
 	class HostError extends Error {
 		readonly status: number;

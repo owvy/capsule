@@ -6,7 +6,7 @@ declare function search(query: string, signal: AbortSignal): Promise<string[]>;
 /** (query, signal) => Promise<string[] | 'cancelled'> */
 export const searchProducts = capsule(
 	search,
-	on({ name: 'AbortError' }, 'cancelled' as const), // opt in: otherwise() never sees cancellation
+	on({ name: 'AbortError' }, 'cancelled'), // opt in: otherwise() never sees cancellation
 	otherwise((e) => {
 		if (e instanceof Error && e.message.includes('rate limit')) {
 			return [];

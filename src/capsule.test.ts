@@ -129,10 +129,17 @@ describe('wrap-time validation', () => {
 		expect(() => on(invalid({ cause: { nested: { a: 1 } } }), 1)).toThrow(/primitives/);
 		// An object with a `prototype` key is a shape, not a class.
 		expect(() => on(invalid({ prototype: {} }), 1)).toThrow(/primitives/);
-		expect(() => on(invalid({ code: 'A' }), invalid({ code: 'B' }), 1)).toThrow(/or both/);
-		expect(() => on(NotFound, invalid(Timeout), 1)).toThrow(/or both/);
+		expect(() => on(invalid({ code: 'A' }), invalid({ code: 'B' }), 1)).toThrow(/or a class and a shape/);
+		expect(() => on(NotFound, invalid(Timeout), 1)).toThrow(/or a class and a shape/);
 		expect(() => on(NotFound, invalid({}), 1)).toThrow(/at least one key/);
-		expect(() => Reflect.apply(on, undefined, [NotFound, { code: 'A' }, 1, 2])).toThrow(/or both/);
+		expect(() => on(invalid([[NotFound]]), 1)).toThrow(/or a class and a shape/);
+		expect(() => on(invalid([NotFound, [Timeout]]), 1)).toThrow(/or a class and a shape/);
+		expect(() => on(invalid([]), invalid({ code: 'A' }), 1)).toThrow(/or a class and a shape/);
+		expect(() => on(invalid([NotFound, {}]), 1)).toThrow(/at least one key/);
+		expect(() => on(invalid([NotFound, { nested: { a: 1 } }]), 1)).toThrow(/primitives/);
+		expect(() => on(NotFound, invalid([Timeout, { code: 'A' }]), 1)).toThrow(/or a class and a shape/);
+		expect(() => on(invalid([NotFound, { code: 'A' }]), invalid({ code: 'B' }), 1)).toThrow(/or a class and a shape/);
+		expect(() => Reflect.apply(on, undefined, [NotFound, { code: 'A' }, 1, 2])).toThrow(/or a class and a shape/);
 		for (const bad of [42, 600, [], [404, 'x'], ['5xx'], '6xx', '4XX', 'x5xx', '5xxx', 'failed', null]) {
 			expect(() => on(invalid({ status: bad }), null)).toThrow(/invalid status/);
 		}

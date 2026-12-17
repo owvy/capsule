@@ -28,7 +28,7 @@ The source is functional: ESLint (`eslint-plugin-functional`) forbids `let`, mut
 7. Return types: `any` never leaks (it becomes `unknown`), `void` handlers contribute `undefined`, and `never` functions return only their fallbacks.
 8. **There is no `any` in `src/` or in the published `.d.ts`.** Use `unknown` and `never` instead.
 9. **Zero runtime dependencies.** Size budget: ≤ 1.3 kB (brotli). Error messages stay readable; don't golf them to fit.
-10. **The public API stays at four exports plus one class:** `capsule`, `on`, `otherwise`, `throwIfNotOk`, `HttpStatusError`. `on` only accepts data (a class, a list of classes, a shape, or classes followed by a shape), never predicates. Shape values are primitives, except `status` (HTTP patterns) and `cause` (what `on` takes, matched against `error.cause`).
+10. **The public API stays at four exports plus one class:** `capsule`, `on`, `otherwise`, `throwIfNotOk`, `HttpStatusError`. `on` only accepts data (a class, a shape, a list mixing classes and shapes, or classes followed by a shape), never predicates. Shape values are primitives, except `status` (HTTP patterns) and `cause` (what `on` takes, matched against `error.cause`).
 11. No global state, no logging, no side effects on import.
 
 ### Rules for changes
