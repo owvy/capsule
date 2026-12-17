@@ -6,7 +6,7 @@ This file has two audiences. **Contributing** is for agents working on this repo
 
 ### Commands
 
-- `npm run check` runs lint (the strict [`@owvy/config`](https://github.com/owvy/config) ESLint and Prettier rules), typecheck, tests with type tests and coverage, mutation tests, build, the size budget, the no-`any` check and the tarball check (only the expected files, no source maps, no runtime dependencies). Run it before finishing. CI also runs `publint`, `attw` and `knip`, and checks the types on TypeScript 5.4, 5.9 and 7.
+- `npm run check` runs lint (the strict [`@owvy/config`](https://github.com/owvy/config) ESLint and Prettier rules), typecheck, tests with type tests and coverage, mutation tests, build, the size budget, the no-`any` check, the tarball check (only the expected files, no source maps, no runtime dependencies), the public-types snapshot (`api/capsule.d.ts`) and the type contract compiled against `dist` (`test-dist/contract.ts`). Run it before finishing. CI also runs `publint`, `attw` and `knip`, and checks the types on TypeScript 5.4, 5.9 and 7.
 - `npm test` runs the runtime tests (`src/*.test.ts`) and type tests (`src/*.test-d.ts`), which sit beside the code they test.
 - `npm run test:mutation` runs [Stryker](https://stryker-mutator.io/) (about 25 s). Every mutant must be killed (`thresholds.break: 100` in `stryker.config.mjs`).
 - `npm run build` builds `dist/` with tsdown and regenerates `llms-full.txt`.
@@ -33,7 +33,8 @@ The source is functional: ESLint (`eslint-plugin-functional`) forbids `let`, mut
 
 ### Rules for changes
 
-- Every behaviour change needs a **runtime test and a type test**. Coverage and the mutation score must stay at 100%. A mutant that no test can kill (an equivalent mutant) gets a `// Stryker disable` comment that says why. Never lower a threshold.
+- Types are part of the contract, guarded three ways: type tests beside the code (`src/*.test-d.ts`), the type contract against the published build (`test-dist/contract.ts`, also run on TypeScript 5.4, 5.9 and 7 in CI), and the snapshot of the public types (`api/capsule.d.ts`). A change to the public types fails the check until you run `npm run api:update` and commit the snapshot, so it shows up as a reviewed diff.
+- Every behaviour change needs a **runtime test and a type test**, and a type behaviour users rely on also gets a line in `test-dist/contract.ts`. Coverage and the mutation score must stay at 100%. A mutant that no test can kill (an equivalent mutant) gets a `// Stryker disable` comment that says why. Never lower a threshold.
 - README snippets must mirror a compiling file in `examples/`, which `tsc` checks. The opening example lives in `examples/readme.ts`.
 - Keep `llms.txt`, `README.md` and this file consistent. `llms-full.txt` is generated, so don't edit it by hand.
 - Give the PR a [Conventional Commits](https://www.conventionalcommits.org/) title (`fix: …`, `feat: …`, `feat!: …` for breaking changes). PRs are squash-merged, and release-please writes `CHANGELOG.md` and the version from those titles. Don't edit either by hand.

@@ -60,8 +60,9 @@
     "check:any": "node scripts/check-no-any.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:mutation && npm run build && npm run test:dist",
     "prepublishOnly": "npm run check",
-    "test:dist": "size-limit && node scripts/check-no-any.mjs && node scripts/check-package.mjs",
-    "test:mutation": "stryker run"
+    "test:dist": "size-limit && node scripts/check-no-any.mjs && node scripts/check-package.mjs && node scripts/check-api.mjs && node scripts/check-types-dist.mjs",
+    "test:mutation": "stryker run",
+    "api:update": "node scripts/check-api.mjs --update"
   },
   "size-limit": [
     {
