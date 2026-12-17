@@ -5,9 +5,10 @@
 The whole API: `import { capsule, on, otherwise, throwIfNotOk } from '@owvy/capsule'` (plus the `HttpStatusError` class).
 
 - `on(Class | [Class, ...], then)`: instanceof match
+- `on([Class, { key: primitive }, ...], then)`: a list mixing classes and shapes matches when any item does (no `ctx.status`)
 - `on({ key: primitive, ... }, then)`: every key present and equal; `status` is HTTP-aware (`404`, `[404, 409]`, `'5xx'`; reads status/statusCode/response.status; code in `ctx.status`)
 - `on(Class | [Class, ...], { key: primitive, ... }, then)`: the class AND the shape must match (for example `on(ApiError, { status: 404 }, null)`)
-- `on({ cause: { code: 'ECONNREFUSED' } }, then)`: `cause` takes what `on` takes (classes or a shape), matched against `error.cause`
+- `on({ cause: { code: 'ECONNREFUSED' } }, then)`: `cause` takes what `on` takes (classes, a shape, or a mixed list), matched against `error.cause`
 - `then` = a value to return, or `(error, ctx) => value` (throw inside to translate; `ctx.args` = typed call args)
 - `otherwise((error, ctx) => …)`: last, function only; custom checks go here; never receives AbortError (TimeoutError is a failure and does arrive)
 - `throwIfNotOk(response)`: makes fetch throw `HttpStatusError` on 4xx/5xx; for no answer at all (TypeError, TimeoutError) see examples/fetch-network.ts

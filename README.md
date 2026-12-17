@@ -24,6 +24,7 @@ capsule(fn, ...handlers); // same signature as fn; sync stays sync, async stays 
 
 on(NotFoundError, null); // a class        → instanceof
 on([Timeout, Offline], () => cached); // several classes
+on([TypeError, { name: 'TimeoutError' }], 'offline'); // any of: classes and shapes mixed
 on({ code: 'ECONNRESET' }, retry); // a shape        → every key present and equal
 on({ status: 404 }, null); // HTTP: 404, [404, 409] or '5xx'
 on(ApiError, { status: 404 }, null); // a class AND a shape: only ApiError's 404
@@ -61,11 +62,11 @@ ESM and CJS, with types for both. Node ≥ 22 or any modern runtime (Bun, Deno, 
 
 1. **Handlers run in order and the first match wins.**
 2. **Unmatched errors rethrow unchanged.** It's the same object, with no wrapping, so bugs never vanish.
-3. **`on` takes data, never logic:** a class, a list of classes, or a shape. Passing a predicate is a compile error and a `TypeError`. Put custom checks in `otherwise`.
+3. **`on` takes data, never logic:** a class, a shape, or a list of classes and shapes (any of them matches). Passing a predicate is a compile error and a `TypeError`. Put custom checks in `otherwise`.
 4. **Class and shape together:** `on(Class, shape, then)` matches only when both do. Use it when other errors could share the shape, for example a 404 from another client. Don't drop `then`: with two arguments, `on(ApiError, { status: 404 })` means "return the object `{ status: 404 }` for **every** `ApiError`".
-5. **Shapes:** every key must be present on the error and equal by `Object.is`. Symbol keys and inherited properties count, and values must be primitives, with two reserved keys. `status` is for HTTP: it reads `status`, `statusCode` or `response.status` (fetch wrappers, axios, ky), so it matches **any** client's error with that code. `cause` takes what `on` takes (classes or a shape) and matches it against `error.cause`, at any depth: `{ cause: { cause: { code: 'X' } } }`.
+5. **Shapes:** every key must be present on the error and equal by `Object.is`. Symbol keys and inherited properties count, and values must be primitives, with two reserved keys. `status` is for HTTP: it reads `status`, `statusCode` or `response.status` (fetch wrappers, axios, ky), so it matches **any** client's error with that code. `cause` takes what `on` takes (classes, a shape, or a mixed list) and matches it against `error.cause`, at any depth: `{ cause: { cause: { code: 'X' } } }`.
 6. **`otherwise`** takes a function, must be last, and appears at most once. It **never receives `AbortError`**, so cancellation keeps propagating. To handle it, match it explicitly: `on({ name: 'AbortError' }, …)`. A `TimeoutError` (from `AbortSignal.timeout`) is a failure, not a cancellation, so it does reach `otherwise`.
-7. **Types:** the return type is `original | fallbacks`. A `void` handler adds `undefined`. `any` never leaks; it becomes `unknown`.
+7. **Types:** the return type is `original | fallbacks`. A literal stays as written (`on(X, 'offline')` adds `'offline'`, no `as const`). A `void` handler adds `undefined`. `any` never leaks; it becomes `unknown`.
 8. **Invalid setup fails at wrap time**, not at call time.
 9. **Sync or async is decided by what `fn` returns.** Two caveats:
    - Pass `async` functions. A non-async function that throws _before_ returning its promise is handled synchronously.
@@ -111,8 +112,8 @@ const noAnswer = (error: unknown): never => {
 
 const send = capsule(
   async (request: Request) => fetch(request),
-  on(TypeError, noAnswer), // fetch's network failure; the message differs per runtime
-  on({ name: 'TimeoutError' }, noAnswer), // AbortSignal.timeout ran out
+  // fetch's network failure (the message differs per runtime), or AbortSignal.timeout ran out
+  on([TypeError, { name: 'TimeoutError' }], noAnswer),
 );
 
 // new Request() runs outside the capsule, so a bad URL or header stays a bug, not "no answer".
@@ -127,7 +128,7 @@ The [full recipe](examples/fetch-network.ts) also reads the body (`readJson`), w
 ```ts
 export const searchProducts = capsule(
   search,
-  on({ name: 'AbortError' }, 'cancelled' as const),
+  on({ name: 'AbortError' }, 'cancelled'),
   otherwise((e) => {
     if (e instanceof Error && e.message.includes('rate limit')) return [];
     throw e;
