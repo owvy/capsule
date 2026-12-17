@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0](https://github.com/owvy/capsule/compare/capsule-v3.0.0...capsule-v3.1.0) (2026-12-17)
+
+
+### Features
+
+* on() lists mix classes and shapes; literal values need no as const ([#9](https://github.com/owvy/capsule/issues/9)) ([c4e5d42](https://github.com/owvy/capsule/commit/c4e5d4200d6287750e6a4baee5365085097e9a7c))
+
 ## [3.0.0](https://github.com/owvy/capsule/compare/capsule-v2.0.0...capsule-v3.0.0) (2026-12-16)
 
 
